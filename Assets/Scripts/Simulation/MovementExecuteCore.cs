@@ -17,18 +17,18 @@ namespace SpaceRTS.Simulation
 		/// <remarks>Iterates the list from end to start so items can be removed safely during traversal.</remarks>
 		/// <typeparam name="TShip">The reference type used to represent a ship in the active travel list.</typeparam>
 		/// <param name="activeShips">The list of ships currently in transit, updated in place by removing null entries and ships that finish travel.</param>
-		/// <param name="tickStepSeconds">The simulation time step, in seconds, passed to per-ship travel processing.</param>
+		/// <param name="tickMinutes">The simulation time step, in minutes, passed to per-ship travel processing.</param>
 		/// <param name="isMissing">Determines whether a ship reference is considered missing and should be removed from the active list.</param>
 		/// <param name="hasArrived">Determines whether a ship has reached its destination.</param>
 		/// <param name="completeTravel">Finalizes arrival handling for a ship and returns whether it should be removed from the active list.</param>
 		/// <param name="processTravelTick">Processes one travel tick for a ship that has not yet arrived.</param>
 		internal static void Execute<TShip>(
 			List<TShip> activeShips,
-			float tickStepSeconds,
+			long tickMinutes,
 			Func<TShip, bool> isMissing,
 			Func<TShip, bool> hasArrived,
 			Func<TShip, bool> completeTravel,
-			Action<TShip, float> processTravelTick)
+			Action<TShip, long> processTravelTick)
 			where TShip : class
 		{
 			// Iterate backwards through the list of active ships to
@@ -52,7 +52,7 @@ namespace SpaceRTS.Simulation
 					continue;
 				}
 
-				processTravelTick(ship, tickStepSeconds);
+				processTravelTick(ship, tickMinutes);
 			}
 		}
 	}

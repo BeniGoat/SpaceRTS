@@ -1,95 +1,238 @@
+using System;
 using NUnit.Framework;
+using SpaceRTS.Managers.Enums;
+using SpaceRTS.Simulation.State;
+using UnityEngine;
 
 namespace SpaceRTS.Simulation.Tests
 {
 	/// <summary>
-	/// Scaffold tests for deterministic, tick-driven ship travel progression.
-	/// These tests validate the core stepping model independent of Unity transforms.
+	/// Tests clock-driven travel progression using production simulation classes.
+	/// No scene objects or rendered Transforms are required.
 	/// </summary>
 	public class TickDrivenShipMovementScaffoldTests
 	{
 		[Test]
-		public void Travel_EquivalentTickBatches_ProduceSameRemainingDistance()
+		public void Travel_EquivalentFrameBatches_ProduceSamePosition()
 		{
-			// Arrange
-			const float startingDistance = 100f;
-			const float travelSpeedUnitsPerRealSecond = 5f;
-			const long tickMinutes = 1;
-			const double baseSimMinutesPerRealSecond = 60d;
+			SimulationClock clockA = CreateClock();
+			SimulationClock clockB = CreateClock();
+			ShipTravelState stateA = CreateTravelState();
+			ShipTravelState stateB = CreateTravelState();
 
-			// A: 60 ticks of 1 minute each (represents 1 real second total at x1)
-			float remainingA = startingDistance;
-			for (int i = 0; i < 60; i++)
-			{
-				remainingA = TickDrivenTravelStepper.Advance(
-					remainingA,
-					travelSpeedUnitsPerRealSecond,
-					tickMinutes,
-					baseSimMinutesPerRealSecond);
-			}
+			clockA.ApplySpeedRequest(GameSpeed.x1);
+			clockB.ApplySpeedRequest(GameSpeed.x1);
 
-			// B: 30 ticks, then 30 ticks (same total simulated minutes)
-			float remainingB = startingDistance;
-			for (int i = 0; i < 30; i++)
-			{
-				remainingB = TickDrivenTravelStepper.Advance(
-					remainingB,
-					travelSpeedUnitsPerRealSecond,
-					tickMinutes,
-					baseSimMinutesPerRealSecond);
-			}
-			for (int i = 0; i < 30; i++)
-			{
-				remainingB = TickDrivenTravelStepper.Advance(
-					remainingB,
-					travelSpeedUnitsPerRealSecond,
-					tickMinutes,
-					baseSimMinutesPerRealSecond);
-			}
+			// One frame supplies one second of elapsed real time.
+			Advance(clockA, stateA, 1d);
 
-			// Assert
-			Assert.AreEqual(remainingA, remainingB, 0.00001f);
+			// Unequal frame durations supply the same total real time.
+			// Binary-exact fractions avoid unrelated rounding at tick boundaries.
+			Advance(clockB, stateB, 0.125d);
+			Advance(clockB, stateB, 0.375d);
+			Advance(clockB, stateB, 0.25d);
+			Advance(clockB, stateB, 0.25d);
+
+			Assert.AreEqual(60UL, clockA.TickSequence);
+			Assert.AreEqual(clockA.TickSequence, clockB.TickSequence);
+			Assert.AreEqual(0L, clockA.PendingTickCount);
+			Assert.AreEqual(0L, clockB.PendingTickCount);
+			Assert.AreEqual(stateA.Position, stateB.Position);
+			Assert.AreEqual(stateA.HasArrived, stateB.HasArrived);
+			Assert.AreEqual(95f, stateA.RemainingDistance, 0.001f);
 		}
 
 		[Test]
-		public void Travel_DoesNotOvershootDestination()
+		public void Travel_CatchUpBacklog_ProducesSamePositionAfterDraining()
 		{
-			// Arrange
-			const float startingDistance = 0.1f;
-			const float travelSpeedUnitsPerRealSecond = 5f;
-			const long tickMinutes = 1;
-			const double baseSimMinutesPerRealSecond = 60d;
+			SimulationClock unrestrictedClock = CreateClock();
+			SimulationClock limitedClock = CreateClock(maxTicksPerAdvance: 7);
+			ShipTravelState unrestrictedState = CreateTravelState();
+			ShipTravelState limitedState = CreateTravelState();
 
-			// Act
-			float remaining = TickDrivenTravelStepper.Advance(
-				startingDistance,
-				travelSpeedUnitsPerRealSecond,
-				tickMinutes,
-				baseSimMinutesPerRealSecond);
+			unrestrictedClock.ApplySpeedRequest(GameSpeed.x1);
+			limitedClock.ApplySpeedRequest(GameSpeed.x1);
 
-			// Assert
-			Assert.AreEqual(0f, remaining, 0.00001f);
+			Advance(unrestrictedClock, unrestrictedState, 1d);
+			Advance(limitedClock, limitedState, 1d);
+
+			Assert.AreEqual(7UL, limitedClock.TickSequence);
+			Assert.AreEqual(53L, limitedClock.PendingTickCount);
+
+			// Drain existing work without adding elapsed real time.
+			for (int i = 0; i < 8; i++)
+			{
+				Advance(limitedClock, limitedState, 0d);
+			}
+
+			Assert.AreEqual(0L, limitedClock.PendingTickCount);
+			Assert.AreEqual(
+				unrestrictedClock.TickSequence,
+				limitedClock.TickSequence);
+			Assert.AreEqual(unrestrictedState.Position, limitedState.Position);
 		}
 
-		/// <summary>
-		/// Minimal deterministic stepping helper used only by scaffold tests.
-		/// </summary>
-		private static class TickDrivenTravelStepper
+		[Test]
+		public void Travel_ClockStartsPaused_ProducesNoMovement()
 		{
-			public static float Advance(
-				float remainingDistance,
-				float speedUnitsPerRealSecond,
-				long tickMinutes,
-				double baseSimMinutesPerRealSecond)
+			SimulationClock clock = CreateClock();
+			ShipTravelState state = CreateTravelState();
+
+			Advance(clock, state, 10d);
+
+			Assert.AreEqual(GameSpeed.Paused, clock.EffectiveSpeed);
+			Assert.AreEqual(0UL, clock.TickSequence);
+			Assert.AreEqual(Vector3.zero, state.Position);
+			Assert.IsFalse(state.HasArrived);
+		}
+
+		[TestCase(GameSpeed.x1, 60, 5f)]
+		[TestCase(GameSpeed.x2, 120, 10f)]
+		[TestCase(GameSpeed.x5, 300, 25f)]
+		[TestCase(GameSpeed.x10, 600, 50f)]
+		public void Travel_SpeedChangesTickCount_NotDistancePerTick(
+			GameSpeed speed,
+			int expectedTicks,
+			float expectedDistance)
+		{
+			SimulationClock clock = CreateClock();
+			ShipTravelState state = CreateTravelState();
+			clock.ApplySpeedRequest(speed);
+
+			Advance(clock, state, 1d);
+
+			Assert.AreEqual((ulong)expectedTicks, clock.TickSequence);
+			Assert.AreEqual(0L, clock.PendingTickCount);
+			Assert.AreEqual(expectedDistance, state.Position.x, 0.001f);
+			Assert.IsFalse(state.HasArrived);
+		}
+
+		[Test]
+		public void Travel_LargeStep_StopsAtArrivalRadius()
+		{
+			SimulationClock clock = CreateClock();
+			ShipTravelState state = new(
+				Vector3.zero,
+				new Vector3(0.1f, 0f, 0f),
+				speedUnitsPerSimulationMinute: 1f,
+				arrivalRadius: 0.02f);
+
+			clock.ApplySpeedRequest(GameSpeed.x1);
+
+			// Generates exactly one one-minute tick.
+			Advance(clock, state, 1d / 60d);
+
+			Assert.AreEqual(1UL, clock.TickSequence);
+			Assert.AreEqual(0.08f, state.Position.x, 0.00001f);
+			Assert.AreEqual(0f, state.RemainingDistance, 0.00001f);
+			Assert.IsTrue(state.HasArrived);
+		}
+
+		[Test]
+		public void Travel_PauseWithBacklog_FreezesStateAndRetainsWorkUntilResume()
+		{
+			SimulationClock clock = CreateClock(maxTicksPerAdvance: 7);
+			ShipTravelState state = CreateTravelState();
+			clock.ApplySpeedRequest(GameSpeed.x1);
+
+			// Generate 60 ticks, process seven, and retain 53.
+			Advance(clock, state, 1d);
+
+			Assert.AreEqual(7UL, clock.TickSequence);
+			Assert.AreEqual(53L, clock.PendingTickCount);
+
+			Vector3 positionBeforePause = state.Position;
+			long minutesBeforePause = clock.Calendar.ElapsedMinutes;
+			double pendingBeforePause = clock.PendingSimulationMinutes;
+
+			// Paused is a toggle request in the current clock API.
+			clock.ApplySpeedRequest(GameSpeed.Paused);
+			Assert.IsTrue(clock.IsPaused);
+
+			SimulationAdvanceResult pausedResult = clock.AdvanceRealSeconds(
+				10d,
+				tick => state.Advance(tick.TickMinutes));
+
+			Assert.AreEqual(0, pausedResult.ProcessedTickCount);
+			Assert.AreEqual(7UL, clock.TickSequence);
+			Assert.AreEqual(minutesBeforePause, clock.Calendar.ElapsedMinutes);
+			Assert.AreEqual(pendingBeforePause, clock.PendingSimulationMinutes);
+			Assert.AreEqual(53L, clock.PendingTickCount);
+			Assert.AreEqual(positionBeforePause, state.Position);
+
+			// Explicitly resume, then process retained work without adding time.
+			clock.ApplySpeedRequest(GameSpeed.x1);
+
+			SimulationAdvanceResult resumedResult = clock.AdvanceRealSeconds(
+				0d,
+				tick => state.Advance(tick.TickMinutes));
+
+			Assert.AreEqual(7, resumedResult.ProcessedTickCount);
+			Assert.AreEqual(14UL, clock.TickSequence);
+			Assert.AreEqual(46L, clock.PendingTickCount);
+			Assert.Greater(state.Position.x, positionBeforePause.x);
+
+			// Drain the remaining 46 ticks in seven capped advances.
+			for (int i = 0; i < 7; i++)
 			{
-				float realSecondsForTick =
-					(float)(tickMinutes / baseSimMinutesPerRealSecond);
-
-				float deltaDistance = speedUnitsPerRealSecond * realSecondsForTick;
-				float nextRemaining = remainingDistance - deltaDistance;
-
-				return nextRemaining <= 0f ? 0f : nextRemaining;
+				Advance(clock, state, 0d);
 			}
+
+			Assert.AreEqual(60UL, clock.TickSequence);
+			Assert.AreEqual(60L, clock.Calendar.ElapsedMinutes);
+			Assert.AreEqual(0L, clock.PendingTickCount);
+			Assert.AreEqual(5f, state.Position.x, 0.001f);
+		}
+
+		[Test]
+		public void Travel_PauseDuringTick_StopsBeforeNextTick()
+		{
+			SimulationClock clock = CreateClock();
+			ShipTravelState state = CreateTravelState();
+			clock.ApplySpeedRequest(GameSpeed.x1);
+
+			SimulationAdvanceResult result = clock.AdvanceRealSeconds(1d, tick =>
+			{
+				state.Advance(tick.TickMinutes);
+				clock.ApplySpeedRequest(GameSpeed.Paused);
+			});
+
+			Assert.IsTrue(clock.IsPaused);
+			Assert.AreEqual(1, result.ProcessedTickCount);
+			Assert.AreEqual(1UL, clock.TickSequence);
+			Assert.AreEqual(1L, clock.Calendar.ElapsedMinutes);
+			Assert.AreEqual(59L, clock.PendingTickCount);
+			Assert.AreEqual(5f / 60f, state.Position.x, 0.00001f);
+		}
+
+		private static SimulationClock CreateClock(
+			int maxTicksPerAdvance = 1_000)
+		{
+			return new SimulationClock(
+				new DateTime(2050, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+				startingElapsedMinutes: 0,
+				tickMinutes: 1,
+				baseSimMinutesPerRealSecond: 60d,
+				maxTicksPerAdvance: maxTicksPerAdvance);
+		}
+
+		private static ShipTravelState CreateTravelState()
+		{
+			return new ShipTravelState(
+				Vector3.zero,
+				new Vector3(100f, 0f, 0f),
+				speedUnitsPerSimulationMinute: 5f / 60f,
+				arrivalRadius: 0f);
+		}
+
+		private static void Advance(
+			SimulationClock clock,
+			ShipTravelState state,
+			double realSeconds)
+		{
+			clock.AdvanceRealSeconds(
+				realSeconds,
+				tick => state.Advance(tick.TickMinutes));
 		}
 	}
 }

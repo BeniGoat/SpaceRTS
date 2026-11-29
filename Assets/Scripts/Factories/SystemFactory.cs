@@ -1,4 +1,7 @@
 ﻿using SpaceRTS.Models;
+using SpaceRTS.Services;
+using SpaceRTS.Simulation;
+using SpaceRTS.Simulation.State;
 using UnityEngine;
 
 namespace SpaceRTS.Factories
@@ -51,19 +54,16 @@ namespace SpaceRTS.Factories
 		public float Initialise()
 		{
 			// Spawn the sun
-			GameObject sun = Instantiate(this.sunPrefab);
-			sun.name = "Sun_1";
+			SystemBody sunBody = this.CreateSun();
+			float sunRadius = sunBody.WorldRadius;
 
-			Vector3 sunScale = sun.transform.localScale;
-			float sunRadius = Mathf.Max(sunScale.x, sunScale.y, sunScale.z) * 0.5f;
-
-			int numPlanets = Random.Range(this.minPlanets, this.maxPlanets + 1);
-
+			// Initialize variables to track the previous planet's orbital distance and radius, as well as the overall system extent.
 			float previousOrbitalDistance = sunRadius;
 			float previousPlanetRadius = 0f;
 			float systemExtent = sunRadius;
 
-			// Spawn planets
+			// Spawn planetary bodies with random sizes and orbital distances, ensuring proper clearance between them.
+			int numPlanets = Random.Range(this.minPlanets, this.maxPlanets + 1);
 			for (int i = 0; i < numPlanets; i++)
 			{
 				// Determine a random size for the planet within the specified range
@@ -79,7 +79,7 @@ namespace SpaceRTS.Factories
 
 				// Instantiate the planet prefab and set its properties
 				Planet planet = Instantiate(this.planetPrefab);
-				planet.Initialise(i + 1, orbitalDistance, planetDiameter);
+				planet.Initialise(i + 1, orbitalDistance, planetDiameter, sunBody.OrbitalState);
 
 				// Update the previous orbital distance and planet radius for the next iteration
 				previousOrbitalDistance = orbitalDistance;
@@ -90,6 +90,34 @@ namespace SpaceRTS.Factories
 			}
 
 			return systemExtent;
+		}
+
+		/// <summary>
+		/// Instantiates the sun prefab, initializes its orbital state from its current position, and registers that state
+		/// with the orbital body simulation system.
+		/// </summary>
+		/// <remarks>Creates a fixed initial orbital state for the sun before registration.</remarks>
+		/// <returns>The <see cref="SystemBody"/> component found in the instantiated sun object's hierarchy.</returns>
+		/// <exception cref="System.InvalidOperationException">Thrown when the instantiated sun prefab does not contain a <see cref="SystemBody"/> component in its hierarchy.</exception>
+		private SystemBody CreateSun()
+		{
+			GameObject sun = Instantiate(this.sunPrefab);
+			sun.name = "Sun_1";
+
+			// Initialize the sun's fixed orbital state and register it with the orbital body simulation system.
+			SystemBody sunBody = sun.GetComponentInChildren<SystemBody>(includeInactive: true);
+			if (sunBody == null)
+				throw new System.InvalidOperationException("The sun prefab must contain a SystemBody component in its hierarchy.");
+
+			// Create a fixed orbital state for the sun at its current position
+			OrbitalBodyState sunState = new(sunBody.transform.position);
+			sunBody.InitialiseOrbitalState(sunState);
+
+			// Register the sun's orbital state with the orbital body simulation system for deterministic simulation.
+			OrbitalBodySimulationSystem orbitalBodySystem = ServiceLocator.Get<OrbitalBodySimulationSystem>();
+			orbitalBodySystem.Register(sunState);
+
+			return sunBody;
 		}
 	}
 }

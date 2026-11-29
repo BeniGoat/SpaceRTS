@@ -216,6 +216,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8092f3233dcfd3d4babd73c654ce9c27, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  axialAngularMomentum: 0.01
 --- !u!114 &4017782258413084764
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -267,6 +268,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 714f79975e4966647806302d6fcf165a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SpaceRTS.Models.SelectableComponent
+  isSelected: 0
   maxColor: {r: 0.6666667, g: 1, b: 1, a: 0.39215687}
   minColor: {r: 0.5882353, g: 1, b: 1, a: 0}
 --- !u!1 &6365920966171356602

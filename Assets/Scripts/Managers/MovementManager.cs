@@ -12,15 +12,12 @@ namespace SpaceRTS.Managers
 	public class MovementManager : MonoBehaviour, ISimulationSystem
 	{
 		private readonly List<Ship> activeShips = new();
-
-		private ISimulationClock simulationClock;
 		private SimulationClockManager simulationClockManager;
-		private float realSecondsPerSimMinute;
 
 		/// <summary>
 		/// Gets the priority value used to order this strategy.
 		/// </summary>
-		public int Priority => 100;
+		public int Priority => SimulationPriorities.ShipMovement;
 
 		private void Awake()
 		{
@@ -29,15 +26,13 @@ namespace SpaceRTS.Managers
 
 		private void Start()
 		{
-			// Attempt to retrieve the simulation clock and its manager from the service locator.
-			if (!ServiceLocator.TryGet(out this.simulationClock) || !ServiceLocator.TryGet(out this.simulationClockManager))
+			// Attempt to retrieve the simulation clock manager from the service locator.
+			if (!ServiceLocator.TryGet(out this.simulationClockManager))
 			{
-				Debug.LogError("Simulation clock or manager not found. MovementManager requires a simulation clock to function.");
+				Debug.LogError("Simulation clock manager not found. MovementManager requires a simulation clock manager to function.");
 				return;
 			}
 
-			// Calculate the real seconds per simulation minute based on the simulation clock's speed.
-			this.realSecondsPerSimMinute = (float) (1d / this.simulationClock.BaseSimMinutesPerRealSecond);
 			this.simulationClockManager.RegisterSystem(this);
 		}
 
@@ -56,17 +51,14 @@ namespace SpaceRTS.Managers
 		/// <param name="tick">Simulation tick data that supplies the elapsed simulation minutes used to compute the real-time step.</param>
 		public void Execute(in SimulationTick tick)
 		{
-			// Calculate the time step in real seconds for this simulation tick.
-			float tickStepSeconds = Mathf.Max(0f, tick.TickMinutes * this.realSecondsPerSimMinute);
-
 			// Process the movement of all registered ships for this simulation tick.
 			MovementExecuteCore.Execute(
 				this.activeShips,
-				tickStepSeconds,
-				ship => ship == null || ship.CurrentSystemBody == null, // Consider a ship missing if it is null or has no current system body.
+				tick.TickMinutes,
+				ship => ship == null,
 				ship => ship.HasArrived,
 				ship => ship.CompleteTravel(),
-				(ship, step) => ship.ProcessTravelTick(step));
+				(ship, minutes) => ship.ProcessTravelTick(minutes));
 		}
 
 		/// <summary>

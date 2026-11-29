@@ -6,7 +6,9 @@ namespace SpaceRTS.Models.Components
 	/// <summary>
 	/// Owns a unit-scale orbit anchor and places ships into local orbital slots
 	/// around a source <see cref="SystemBody"/> without inheriting body scale.
+	/// LateUpdate is used to keep the anchor in sync with the source body each frame.
 	/// </summary>
+	[DefaultExecutionOrder(100)]
 	public class ShipOrbitController : MonoBehaviour
 	{
 		private const string OrbitAnchorName = "Orbit";
@@ -47,6 +49,9 @@ namespace SpaceRTS.Models.Components
 			if (ship == null || this.sourceBody == null || this.orbitAnchor == null)
 				return false;
 
+			// Sync the orbit anchor to the source body's position and rotation before placing the ship.
+			this.SyncAnchorToSourceBody();  
+			
 			// Calculate the local position and rotation for the ship based on the slot index, slot count, and orbital radius.
 			(Quaternion localRotation, Vector3 localPosition) =
 				this.layoutStrategy.CalculateLocalPose(slotIndex, slotCount, orbitalRadius);
@@ -90,10 +95,10 @@ namespace SpaceRTS.Models.Components
 		{
 			if (this.sourceBody == null || this.orbitAnchor == null)			
 				return;
-			
-			this.orbitAnchor.SetLocalPositionAndRotation(
-				this.sourceBody.transform.localPosition,
-				this.sourceBody.transform.localRotation);
+
+			this.orbitAnchor.SetPositionAndRotation(
+				this.sourceBody.transform.position,
+				this.sourceBody.transform.rotation);
 		}
 	}
 }

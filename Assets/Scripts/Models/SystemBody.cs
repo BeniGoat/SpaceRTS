@@ -1,4 +1,6 @@
+using System;
 using SpaceRTS.Models.Components;
+using SpaceRTS.Simulation.State;
 using UnityEngine;
 
 namespace SpaceRTS.Models
@@ -18,7 +20,10 @@ namespace SpaceRTS.Models
 
         private SelectableComponent selectableComponent;
         private Rotator rotator;
-        private bool isTidallyLocked;
+		private OrbitalBodyState orbitalState;
+		private SimulationOrbitAnchor presentationAnchor;
+
+		private bool isTidallyLocked;
 
 		/// <summary>
 		/// Gets the body's maximum world-space radius.
@@ -64,10 +69,25 @@ namespace SpaceRTS.Models
 			}
 		}
 
+		/// <summary>
+		/// Gets or sets the orbital state of the body.
+		/// </summary>
+		public OrbitalBodyState OrbitalState => this.orbitalState;
+
 		private void Awake()
         {
             this.selectableComponent = this.GetComponent<SelectableComponent>();
 			this.rotator = this.GetComponent<Rotator>();
+		}
+
+		private void LateUpdate()
+		{
+			if (this.orbitalState == null || this.presentationAnchor != null)
+				return;
+
+			// Synchronize the transform's position with the orbital state
+			// to ensure accurate representation in the game world.
+			this.transform.position = this.orbitalState.Position;
 		}
 
 		/// <summary>
@@ -96,6 +116,32 @@ namespace SpaceRTS.Models
 		}
 
 		/// <summary>
+		/// Initializes the orbital state for this body.
+		/// </summary>
+		/// <remarks>This operation is single-assignment. Reapplying the same <paramref name="state"/> instance is
+		/// allowed and has no effect.</remarks>
+		/// <param name="state">The orbital state to assign.</param>
+		/// <exception cref="ArgumentNullException">Thrown when <paramref name="state"/> is <see langword="null"/>.</exception>
+		/// <exception cref="InvalidOperationException">Thrown when an orbital state has already been initialized with a different instance.</exception>
+		public void InitialiseOrbitalState(OrbitalBodyState state)
+		{
+			if (state == null)
+				throw new ArgumentNullException(nameof(state));
+
+			// Ensure that the orbital state is only initialized once for this body.
+			if (this.orbitalState != null)
+			{
+				// If the same state is being set again, allow it without throwing an exception.
+				if (object.ReferenceEquals(this.orbitalState, state))
+					return;
+
+				throw new InvalidOperationException("Orbital state has already been initialized for this body.");
+			}
+
+			this.orbitalState = state;
+		}
+
+		/// <summary>
 		/// Sets the angular velocity for rotation around the up axis.
 		/// </summary>
 		/// <param name="degreesPerSecond">The angular velocity value in degrees per second.</param>
@@ -114,6 +160,32 @@ namespace SpaceRTS.Models
 		{
 			this.isTidallyLocked = true;
 			this.SetAngularVelocity(0f);
+		}
+
+		/// <summary>
+		/// Transfers visual position ownership to the body's parent orbit anchor.
+		/// </summary>
+		/// <param name="anchor">The orbit anchor to use for visual positioning.</param>
+		public void UseAnchoredPresentation(SimulationOrbitAnchor anchor)
+		{
+			// Validate arguments and state.
+			if (anchor == null)
+				throw new ArgumentNullException(nameof(anchor));
+
+			if (this.orbitalState == null)
+			{
+				throw new InvalidOperationException(
+					"Initialize orbital state before assigning an orbit anchor.");
+			}
+
+			if (this.transform.parent != anchor.transform)
+			{
+				throw new ArgumentException(
+					"The body must be a direct child of the orbit anchor.",
+					nameof(anchor));
+			}
+
+			this.presentationAnchor = anchor;
 		}
 
 		/// <summary>

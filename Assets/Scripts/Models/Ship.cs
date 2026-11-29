@@ -1,6 +1,7 @@
 using SpaceRTS.Factories;
 using SpaceRTS.Models.Components;
 using SpaceRTS.Models.Interfaces;
+using SpaceRTS.Simulation.State;
 using UnityEngine;
 
 namespace SpaceRTS.Models
@@ -12,7 +13,14 @@ namespace SpaceRTS.Models
 	[RequireComponent(typeof(ShipPathFinder))]
 	public class Ship : MonoBehaviour
 	{
-		[SerializeField] private float travelSpeed = 5f;
+		/// <summary>
+		/// Movement travel speed expressed in world units per simulation minute.
+		/// </summary>
+		[SerializeField] private float travelSpeedUnitsPerSimulationMinute = 5f / 60f;
+
+		/// <summary>
+		/// Yaw offset, in degrees, applied to the facing direction while traveling.
+		/// </summary>
 		[SerializeField] private float travelFacingYawOffsetDegrees = 0f;
 
 		private ISelectable selectable;
@@ -35,6 +43,11 @@ namespace SpaceRTS.Models
 		private OrbitalOccupiedSlot occupiedSlot;
 
 		/// <summary>
+		/// Represents the ship's current travel state.
+		/// </summary>
+		private ShipTravelState travelState;
+
+		/// <summary>
 		/// Gets or sets the current system body where the ship is located.
 		/// </summary>
 		public SystemBody CurrentSystemBody { get; set; }
@@ -42,7 +55,7 @@ namespace SpaceRTS.Models
 		/// <summary>
 		/// Gets a value indicating whether the ship has arrived at its destination system body.
 		/// </summary>
-		internal bool HasArrived { get; private set; }
+		internal bool HasArrived => this.travelState?.HasArrived ?? false;
 
 		private void Awake()
 		{
@@ -59,10 +72,20 @@ namespace SpaceRTS.Models
 		/// <returns>True if the destination was successfully set; otherwise, false.</returns>
 		public bool SetDestination(SystemBody target)
 		{
+			if (target == null || target == this.CurrentSystemBody)
+				return false;
+
 			// Reserve a slot at the target factory for the ship's arrival.
 			ShipFactory targetFactory = ShipFactory.GetForBody(target);
 			if (targetFactory == null || !targetFactory.TryReserveSlot(out OrbitalSlotReservation targetReservation))
 				return false;
+
+			// Create a new travel state for the ship, starting from its current position and moving toward the target position.
+			ShipTravelState nextTravelState = new(
+				this.travelState?.Position ?? this.transform.position,
+				target.transform.position,
+				this.travelSpeedUnitsPerSimulationMinute,
+				target.OrbitalRadius);
 
 			// Release the current occupied slot if the ship is already in orbit.
 			if (this.occupiedSlot.IsValid)
@@ -87,7 +110,9 @@ namespace SpaceRTS.Models
 			this.destinationBody = target;
 			this.destinationFactory = targetFactory;
 			this.destinationReservation = targetReservation;
-			this.HasArrived = false;
+
+			// Update the ship's travel state to begin moving toward the new destination.
+			this.travelState = nextTravelState;
 			this.pathFinder.ShowPath(target.transform);
 			return true;
 		}
@@ -108,8 +133,7 @@ namespace SpaceRTS.Models
 				this.destinationReservation,
 				out OrbitalOccupiedSlot committedSlot))
 			{
-				// Keep route context and continue trying on later frames.
-				this.HasArrived = false;
+				// Remain arrived and retry completion on the next tick.
 				return false;
 			}
 
@@ -117,7 +141,7 @@ namespace SpaceRTS.Models
 			this.destinationFactory = null;
 			this.destinationReservation = OrbitalSlotReservation.None;
 			this.destinationBody = null;
-			this.HasArrived = false;
+			this.travelState = null;
 			this.pathFinder.HidePath();
 			return true;
 		}
@@ -127,31 +151,27 @@ namespace SpaceRTS.Models
 		/// updates orientation and path visualization, and marks arrival when within the destination orbital radius.
 		/// </summary>
 		/// <remarks>Returns immediately when no destination body is set.</remarks>
-		/// <param name="tickStepSeconds">The time step for this simulation tick, in seconds.</param>
-		internal void ProcessTravelTick(float tickStepSeconds)
+		/// <param name="tickMinutes">The time step for this simulation tick, in minutes.</param>
+		internal void ProcessTravelTick(long tickMinutes)
 		{
-			if (this.destinationBody == null)			
+			if (this.travelState == null || this.destinationBody == null)
 				return;
 
-			// Move the ship towards the destination body at the specified travel speed, scaled by the tick step seconds.
-			Vector3 targetPosition = this.destinationBody.transform.position;
-			this.transform.position = Vector3.MoveTowards(
-				this.transform.position,
-				targetPosition,
-				this.travelSpeed * tickStepSeconds);
+			Vector3 previousPosition = this.travelState.Position;
 
-			// Update the ship's rotation to face the direction of travel, applying any yaw offset for visual orientation.
-			Vector3 direction = targetPosition - this.transform.position;
+			// Advance the travel state based on the elapsed simulation time.
+			this.travelState.Advance(tickMinutes);
+
+			// Update the ship's position and orientation based on the new travel state, and check for arrival at the destination.
+			Vector3 direction = this.travelState.Position - previousPosition;
+			this.transform.position = this.travelState.Position;
+
+			// Update the ship's facing direction to look toward the travel direction, applying the yaw offset.
 			if (direction.sqrMagnitude > 0f)
 			{
 				this.transform.rotation =
 					Quaternion.LookRotation(direction) *
 					Quaternion.Euler(0f, this.travelFacingYawOffsetDegrees, 0f);
-			}
-
-			if (Vector3.Distance(this.transform.position, targetPosition) <= this.destinationBody.OrbitalRadius)
-			{
-				this.HasArrived = true;
 			}
 		}
 

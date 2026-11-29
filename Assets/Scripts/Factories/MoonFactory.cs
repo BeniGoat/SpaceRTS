@@ -73,7 +73,7 @@ namespace SpaceRTS.Factories
 				// Instantiate the moon prefab and set its properties
 				Moon moon = Instantiate(this.moonPrefab, this.transform);
 				moon.transform.position = parentBody.transform.position;
-				moon.Initialise(i + 1, orbitalDistance, moonDiameter);
+				moon.Initialise(i + 1, orbitalDistance, moonDiameter, parentBody.OrbitalState);
 
 				this.moons.Add(moon);
 

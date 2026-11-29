@@ -1,6 +1,9 @@
-﻿using SpaceRTS.Models;
+﻿using System;
+using SpaceRTS.Models;
 using SpaceRTS.Models.Components;
-using System;
+using SpaceRTS.Services;
+using SpaceRTS.Simulation;
+using SpaceRTS.Simulation.State;
 using UnityEngine;
 
 namespace SpaceRTS.Factories
@@ -9,11 +12,8 @@ namespace SpaceRTS.Factories
     /// Factory responsible for spawning system bodies (planets and moons) in the star system.
     /// </summary>
     [RequireComponent(typeof(OrbitLine))]
-    [RequireComponent(typeof(Rotator))]
 	public class SystemBodyFactory : MonoBehaviour
     {
-        private Rotator orbitRotator;
-
 		[SerializeField] private SystemBody childBodyPrefab;
 
         /// <summary>
@@ -47,45 +47,80 @@ namespace SpaceRTS.Factories
         [SerializeField]
         private OrbitalSpeedBand[] orbitalSpeedBands = Array.Empty<OrbitalSpeedBand>();
 
-        private void Awake()
-		{
-			this.orbitRotator = this.GetComponent<Rotator>();
-		}
-
 		/// <summary>
 		/// Spawns a system body (planet or moon) at the specified orbital distance and with the specified diameter.
 		/// </summary>
 		/// <param name="orbitalDistance">The orbital distance of the system body from its parent.</param>
 		/// <param name="bodyDiameter">The diameter of the system body.</param>
+		/// <param name="parentBodyOrbitalState">The orbital state of the parent body around which the system body orbits.</param>
 		/// <returns>The spawned system body.</returns>
-		public SystemBody SpawnSystemBody(float orbitalDistance, float bodyDiameter)
+		public SystemBody SpawnSystemBody(float orbitalDistance, float bodyDiameter, OrbitalBodyState parentBodyOrbitalState)
         {
-            // Calculate a random position in the orbit for the system body
-            int positionInOrbit = UnityEngine.Random.Range(0, 360);
-            float angle = positionInOrbit * Mathf.Deg2Rad;
-            float x = orbitalDistance * Mathf.Cos(angle);
-            float z = orbitalDistance * Mathf.Sin(angle);
+            // Validate arguments and state.
+			if (parentBodyOrbitalState == null)
+				throw new ArgumentNullException(nameof(parentBodyOrbitalState));
 
-            // Instantiate the system body prefab and set its properties
-            SystemBody systemBody = Instantiate(this.childBodyPrefab, this.transform);
-            systemBody.transform.localPosition = new Vector3(x, 0, z);
-            systemBody.SetBodySize(bodyDiameter);
+			ISimulationClock simulationClock =
+				ServiceLocator.Get<ISimulationClock>();
+
+			OrbitalBodySimulationSystem orbitalBodySystem =
+				ServiceLocator.Get<OrbitalBodySimulationSystem>();
+
+			// Calculate a random position in the orbit for the system body
+			int positionInOrbit = UnityEngine.Random.Range(0, 360);
 
             // Get the orbital speed based on the orbital distance
             float orbitalSpeed = this.CalculateOrbitalSpeed(orbitalDistance);
-            this.orbitRotator.SetBaseRotationSpeed(orbitalSpeed, Vector3.up);
 
-            // Create the orbit line
-            OrbitLine orbitLine = this.GetComponent<OrbitLine>();
-            float lineWidth = bodyDiameter * 0.1f;
-            orbitLine.CreateOrbitalPathLine(orbitalDistance, positionInOrbit, lineWidth);
+			// Create an orbital state for the system body based on its position and speed, relative to the parent body's orbital state.
+			OrbitalBodyState orbitalState = new(
+                parentBodyOrbitalState, 
+                orbitalDistance, 
+                -positionInOrbit,                                           // Negative because Unity's coordinate system is left-handed, and we want clockwise rotation
+				orbitalSpeed / simulationClock.BaseSimMinutesPerRealSecond, // temporary bridge until we have a proper simulation time step
+				simulationClock.Calendar.ElapsedMinutes);
 
-            return systemBody;
+			// Disable only the legacy orbital Rotator on this factory wrapper.
+			// Do not disable the body's axial Rotator.
+			if (this.TryGetComponent<Rotator>(out var legacyOrbitRotator))
+				legacyOrbitRotator.enabled = false;
+
+			// Create a pivot object to serve as the orbit anchor for the system body
+			GameObject pivotObject = new("SimulationOrbitAnchor");
+			pivotObject.transform.SetParent(this.transform, worldPositionStays: false);
+			SimulationOrbitAnchor presentationAnchor = pivotObject.AddComponent<SimulationOrbitAnchor>();
+
+			// Instantiate the system body prefab as a child of the pivot object
+			SystemBody systemBody = Instantiate(
+				this.childBodyPrefab,
+				pivotObject.transform);
+			systemBody.SetBodySize(bodyDiameter);
+			systemBody.InitialiseOrbitalState(orbitalState);
+
+			// Initialize the orbit anchor with the orbital state, system body transform, and simulation clock
+			presentationAnchor.Initialise(
+				orbitalState,
+				systemBody.transform,
+				simulationClock);
+
+			// Transfer visual position ownership to the orbit anchor for proper rendering
+			systemBody.UseAnchoredPresentation(presentationAnchor);
+
+			// Register the orbital state with the simulation system for proper updates and management
+			orbitalBodySystem.Register(orbitalState);
+
+			// Create the orbit path line
+			OrbitLine orbitLine = this.GetComponent<OrbitLine>();
+			orbitLine.CreateOrbitalPathLine(
+				orbitalDistance,
+				bodyDiameter * 0.1f,
+				pivotObject.transform);
+
+			return systemBody;
         }
 
         /// <summary>
-        /// Calculates orbital speed using Kepler's third law and a stepped
-        /// distance-based multiplier.
+        /// Calculates orbital speed using Kepler's third law and a stepped distance-based multiplier.
         /// </summary>
         /// <param name="orbitalDistance">The orbital distance of the body.</param>
         /// <returns>The orbital speed in degrees per second.</returns>	
@@ -99,8 +134,7 @@ namespace SpaceRTS.Factories
         }
 
         /// <summary>
-        /// Gets the multiplier belonging to the highest distance threshold
-        /// reached by the orbital distance.
+        /// Gets the multiplier belonging to the highest distance threshold reached by the orbital distance.
         /// </summary>
         /// <param name="orbitalDistance">The orbital distance of the body.</param>
         /// <returns>The orbital speed multiplier.</returns>

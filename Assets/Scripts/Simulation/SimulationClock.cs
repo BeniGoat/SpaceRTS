@@ -123,8 +123,12 @@ namespace SpaceRTS.Simulation
 			}
 
 			// Process simulation ticks up to the configured per-advance limit.
+			// Each tick consumes a fixed number of simulation minutes, and the loop continues until
+			// either the pending simulation time is exhausted or the maximum ticks per advance is reached.
 			int processed = 0;
-			while (processed < this.MaxTicksPerAdvance && this.pendingSimulationMinutes >= this.TickMinutes)
+			while (!this.IsPaused && 
+				processed < this.MaxTicksPerAdvance && 
+				this.pendingSimulationMinutes >= this.TickMinutes)
 			{
 				// Process a single simulation tick.
 				this.pendingSimulationMinutes -= this.TickMinutes;

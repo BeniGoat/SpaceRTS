@@ -8,11 +8,12 @@ namespace SpaceRTS.Managers
 {
 	/// <summary>
 	/// Unity bridge that supplies real elapsed time to the authoritative pure simulation clock.
+	/// Manages the simulation clock, scheduled events, and registered simulation systems.
 	/// Deterministic tick-order pipeline per processed tick:
 	/// 1) clock advances time,
 	/// 2) scheduled events due at the new time execute,
 	/// 3) SimulationTickEvent is published,
-	/// 4) simulation systems execute by priority then registration order.
+	/// 4) simulation systems execute by priority then registration order (orbital body system executes before movement manager).
 	/// </summary>
 	[DefaultExecutionOrder(-500)]
 	public class SimulationClockManager : MonoBehaviour
@@ -34,10 +35,11 @@ namespace SpaceRTS.Managers
 		private ISimulationClock clock;
 		private IScheduledSimulationEventQueue scheduledEvents;
 		private SimulationSystemDispatcher simulationSystems;
+		private OrbitalBodySimulationSystem orbitalBodySystem;
 
 		private void Awake()
 		{
-			// Initialize the simulation clock and register it with the service locator.
+			// Initialize the simulation clock, scheduled events queue, simulation system dispatcher, and orbital body system.
 			this.clock = new SimulationClock(
 				this.CreateEpochUtc(),
 				this.startingElapsedMinutes,
@@ -47,9 +49,15 @@ namespace SpaceRTS.Managers
 				this.maxPendingSimulationMinutes);
 			this.scheduledEvents = new ScheduledSimulationEventQueue();
 			this.simulationSystems = new SimulationSystemDispatcher();
+			this.orbitalBodySystem = new OrbitalBodySimulationSystem();
 
+			// Register the orbital body system with the simulation system dispatcher for deterministic execution.
+			this.simulationSystems.Register(this.orbitalBodySystem);
+
+			// Register the clock, this manager, and the orbital body system with the service locator for global access.
 			ServiceLocator.Register(this.clock);
 			ServiceLocator.Register(this);
+			ServiceLocator.Register(this.orbitalBodySystem);
 		}
 
 		private void Update()

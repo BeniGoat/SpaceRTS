@@ -1,4 +1,5 @@
 ﻿using SpaceRTS.Factories;
+using SpaceRTS.Simulation.State;
 using UnityEngine;
 
 namespace SpaceRTS.Models
@@ -21,15 +22,16 @@ namespace SpaceRTS.Models
 		}
 
 		/// <summary>
-		/// Initialises the moon body with the specified orbital and size parameters.
+		/// Initialises the moon body with the specified orbital, size, and parent body state parameters.
 		/// </summary>
 		/// <param name="index">The index of the moon.</param>
 		/// <param name="orbitalDistance">The orbital distance of the moon from its parent body.</param>
 		/// <param name="size">The size of the moon.</param>
-		public void Initialise(int index, float orbitalDistance, float size)
+		/// <param name="parentBodyState">The orbital state of the parent body around which the moon orbits.</param>
+		public void Initialise(int index, float orbitalDistance, float size, OrbitalBodyState parentBodyState)
 		{
 			this.name = $"Moon_{index}";
-			this.Body = this.bodyFactory.SpawnSystemBody(orbitalDistance, size);
+			this.Body = this.bodyFactory.SpawnSystemBody(orbitalDistance, size, parentBodyState);
 			this.Body.ConfigureTidalLock();
 		}
     }

@@ -17,17 +17,16 @@ namespace SpaceRTS.Simulation.Tests
 			{
 				new FakeTravelShip(),
 				null,
-				new FakeTravelShip() { CurrentSystemBody = null }, // This ship is considered "missing" because its CurrentSystemBody is null
 				new FakeTravelShip()
 			};
 
 			MovementExecuteCore.Execute(
 				ships,
-				1f,
-				s => s == null || s.CurrentSystemBody == null,
+				10,
+				s => s == null,
 				s => s.HasArrived,
 				s => s.CompleteTravel(),
-				(s, dt) => s.ProcessTravelTick(dt));
+				(s, minutes) => s.ProcessTravelTick(minutes));
 
 			Assert.AreEqual(2, ships.Count);
 			Assert.IsNotNull(ships[0]);
@@ -42,11 +41,11 @@ namespace SpaceRTS.Simulation.Tests
 
 			MovementExecuteCore.Execute(
 				ships,
-				1f,
-				s => s == null || s.CurrentSystemBody == null,
+				10,
+				s => s == null,
 				s => s.HasArrived,
 				s => s.CompleteTravel(),
-				(s, dt) => s.ProcessTravelTick(dt));
+				(s, minutes) => s.ProcessTravelTick(minutes));
 
 			Assert.AreEqual(0, ships.Count);
 			Assert.AreEqual(1, arrived.CompleteTravelCalls);
@@ -61,11 +60,11 @@ namespace SpaceRTS.Simulation.Tests
 
 			MovementExecuteCore.Execute(
 				ships,
-				1f,
-				s => s == null || s.CurrentSystemBody == null,
+				10,
+				s => s == null,
 				s => s.HasArrived,
 				s => s.CompleteTravel(),
-				(s, dt) => s.ProcessTravelTick(dt));
+				(s, minutes) => s.ProcessTravelTick(minutes));
 
 			Assert.AreEqual(1, ships.Count);
 			Assert.AreEqual(1, arrived.CompleteTravelCalls);
@@ -80,16 +79,16 @@ namespace SpaceRTS.Simulation.Tests
 
 			MovementExecuteCore.Execute(
 				ships,
-				0.5f,
-				s => s == null || s.CurrentSystemBody == null,
+				5,
+				s => s == null,
 				s => s.HasArrived,
 				s => s.CompleteTravel(),
-				(s, dt) => s.ProcessTravelTick(dt));
+				(s, minutes) => s.ProcessTravelTick(minutes));
 
 			Assert.AreEqual(1, ships.Count);
 			Assert.AreEqual(0, moving.CompleteTravelCalls);
 			Assert.AreEqual(1, moving.ProcessTickCalls);
-			Assert.AreEqual(0.5f, moving.LastTickStepSeconds, 0.00001f);
+			Assert.AreEqual(5, moving.LastTickStepMinutes, 0.00001);
 		}
 
 		private sealed class FakeTravelShip
@@ -99,8 +98,7 @@ namespace SpaceRTS.Simulation.Tests
 
 			public int CompleteTravelCalls { get; private set; }
 			public int ProcessTickCalls { get; private set; }
-			public float LastTickStepSeconds { get; private set; }
-			public SystemBody CurrentSystemBody { get; set; }
+			public float LastTickStepMinutes { get; private set; }
 
 			public bool CompleteTravel()
 			{
@@ -108,10 +106,10 @@ namespace SpaceRTS.Simulation.Tests
 				return this.CompleteTravelResult;
 			}
 
-			public void ProcessTravelTick(float tickStepSeconds)
+			public void ProcessTravelTick(float minutes)
 			{
 				this.ProcessTickCalls++;
-				this.LastTickStepSeconds = tickStepSeconds;
+				this.LastTickStepMinutes = minutes;
 			}
 		}
 	}

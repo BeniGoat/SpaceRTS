@@ -8,11 +8,13 @@ This roadmap catalogs project progress in sequential phases.
 |---|---|---|---|
 | 01 | Core Foundations and Vertical Slice | Completed (Backfilled) | Documents baseline systems already implemented. |
 | 02 | Simulation Consistency and Deterministic Movement | Planned / In Progress | Priority phase focused on clock-authoritative movement consistency. |
+| 03 | Propulsion and Orbital Transfers | Planned | Deferred until Phase 02 completion. |
 
 ## Phase Documents
 
 - [Phase 01 — Core Foundations and Vertical Slice](./Phase-01-Core-Foundations-and-Vertical-Slice.md)
-- [Phase 02 — Simulation Consistency and Deterministic Movement](../Phase 02 — Simulation Consistency and Deterministic Movement.md)
+- [Phase 02 — Simulation Consistency and Deterministic Movement](./Phase-02-Simulation-Consistency-and-Deterministic-Movement.md)
+- [Phase 03 — Propulsion and Orbital Transfers](./Phase-03-Propulsion-and-Orbital-Transfers.md)
 
 ## Timeline Practice
 

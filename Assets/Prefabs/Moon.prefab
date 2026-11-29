@@ -15,6 +15,8 @@ GameObject:
   - component: {fileID: -4488196078252135381}
   - component: {fileID: -1242310016113094437}
   - component: {fileID: 1316531176124462934}
+  - component: {fileID: 2606162350257221364}
+  - component: {fileID: 571243143658079673}
   m_Layer: 0
   m_Name: Moon
   m_TagString: Untagged
@@ -224,3 +226,27 @@ MonoBehaviour:
   maxOrbitalSlots: 16
   bodyRadiusPerAdditionalSlot: 0.05
   shipPrefabScale: 0.25
+--- !u!114 &2606162350257221364
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3064433435120138728}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d462b4c722c2d1841ae89002cd7f9afe, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpaceRTS.Models.Components.ShipOrbitController
+--- !u!114 &571243143658079673
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3064433435120138728}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 09da2894cca6a6b409d5f9b88476141f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpaceRTS.Models.Components.SimulationOrbitAnchor

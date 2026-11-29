@@ -20,9 +20,34 @@ Current behavior mixes frame-driven updates (`Time.deltaTime`) with clock-driven
 - Apply transform updates from simulation state (render interpolation allowed).
 
 ### 2) Deterministic travel integration
-- Ensure travel advancement uses simulation tick duration only.
-- Avoid direct dependence on frame delta for authoritative movement.
+- Advance authoritative travel state using simulation tick minutes only.
+- Store ship speed in world units per simulation minute.
+- Keep authoritative position separate from the rendered Transform.
 - Keep visual smoothing separate from authoritative state.
+- Initially validate stationary destinations; integrate simulation-owned moving
+  destinations and orbital motion afterward.
+
+#### Speed configuration and migration
+- Implement simulation-minute speed units during travel-state integration.
+- Conversion belongs in configuration or a one-time migration, never in the
+  per-tick movement loop.
+- Preserve existing tuning using:
+  `unitsPerSimulationMinute = legacyUnitsPerX1RealSecond / legacyBaseRate`.
+- Example: at a legacy base rate of 60 simulation minutes per real second,
+  a speed of 5 becomes approximately 0.0833333 units per simulation minute.
+- Use the historical base rate when migrating, not the current game-speed
+  multiplier. Once migrated, changing clock pacing must not change the distance
+  traveled per simulation minute.
+- Audit ship prefabs, prefab variants, and scene overrides before removing the
+  legacy speed field. Renaming a serialized field alone does not convert values.
+- Perform a manual configuration migration now. Defer a reusable migration
+  framework until persistent saves or shared ship definitions require one.
+
+#### Validation
+- Verify migrated speed values preserve the intended x1 travel tuning.
+- Verify equal tick inputs produce equal travel-state results.
+- Verify arrival stops at the arrival-radius boundary.
+- Verify retargeting starts from authoritative position, not rendered position.
 
 ### 3) Clock-authoritative speed + pause behavior
 - Guarantee pause stops movement, rotation, and system progression uniformly.
@@ -80,3 +105,29 @@ Current behavior mixes frame-driven updates (`Time.deltaTime`) with clock-driven
 ## Risk Notes
 - Refactor touches core gameplay flow; regression risk is moderate.
 - Visual smoothness may temporarily degrade until interpolation pass is added.
+
+## Boundary with Phase 03 — Propulsion and Orbital Transfers
+
+Phase 02 establishes deterministic travel infrastructure using simplified
+movement. Physically modeled propulsion and orbital-transfer planning are
+deferred to Phase 03.
+
+### Preparation completed in Phase 02
+- Authoritative ship state is independent of rendered Transforms.
+- Orbital bodies expose simulation-owned positions at simulation timestamps.
+- Pause and speed changes affect simulation progression consistently.
+- Travel execution remains separate from commands and slot reservations.
+- Simulation units and world-scale assumptions are documented.
+
+### Deferred to Phase 03
+- Velocity, thrust-based acceleration, and braking.
+- Dry mass, fuel mass, and changing total mass.
+- Fuel consumption and exhaust velocity/specific impulse.
+- Choice of gravitational model and trajectory integration method.
+- Transfer planning, maneuver execution, and moving-target rendezvous.
+- Arrival velocity matching or orbital capture.
+- Route feasibility, fuel estimates, and transfer previews.
+
+Phase 02 completion does not require physically accurate orbital transfers.
+Phase 03 begins by defining the intended realism and validating the propulsion
+model before implementing transfer planning.

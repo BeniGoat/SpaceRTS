@@ -62,9 +62,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SpaceRTS.Factories.SystemFactory
   sunPrefab: {fileID: 6365920966171356602, guid: e50a27520a684eb4fa7948abd681401f, type: 3}
   planetPrefab: {fileID: 8020384180356138232, guid: 52f17fbce79852043b9aa1547a2601e1, type: 3}
-  minOrbitalClearance: 2
-  maxOrbitalClearance: 5
+  minOrbitalClearance: 3
+  maxOrbitalClearance: 6
   minPlanets: 3
   maxPlanets: 8
-  minPlanetDiameter: 0.2
-  maxPlanetDiameter: 1
+  minPlanetDiameter: 0.5
+  maxPlanetDiameter: 2
