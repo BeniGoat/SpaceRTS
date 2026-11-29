@@ -65,6 +65,26 @@ namespace SpaceRTS.Simulation.Tests
 				Is.LessThan(0.0001f));
 		}
 
+		[Test]
+		public void NegativeAngularSpeed_OrbitsCounterclockwiseViewedFromAbove()
+		{
+			OrbitalBodyState root = new(Vector3.zero);
+			OrbitalBodyState planet = new(
+				root,
+				10f,
+				0d,
+				-90d,
+				epochElapsedMinutes: 0);
+
+			planet.UpdateAt(1);
+
+			Assert.That(
+				Vector3.Distance(
+					planet.Position,
+					new Vector3(0f, 0f, 10f)),
+				Is.LessThan(0.0001f));
+		}
+
 		private sealed class PositionObserver : ISimulationSystem
 		{
 			private readonly OrbitalBodyState body;

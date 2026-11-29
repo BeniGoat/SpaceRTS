@@ -76,19 +76,22 @@ namespace SpaceRTS.Models.Components
                     this.orbitLineColour.a * 0.1f);
 
 			// Generate points for the orbital path line based on the specified orbital distance and number of segments
-			const int segments = 359;
+			// Generate counterclockwise points viewed from above (+Y).
+			// The bright endpoint coincides with the body's local +X position.
+			const int segments = 360;
 			Vector3[] points = new Vector3[segments + 1];
 
-            for (int i = 0; i < segments; i++)
-            {
-				float angle = i * Mathf.Deg2Rad;
+			for (int i = 0; i < segments; i++)
+			{
+				float angle = i * (2f * Mathf.PI / segments);
 				points[i] = new Vector3(
 					orbitalDistance * Mathf.Cos(angle),
 					0f,
-					-orbitalDistance * Mathf.Sin(angle));
+					orbitalDistance * Mathf.Sin(angle));
 			}
 
-			// Add the last point to close the loop of the orbital path
+			// Duplicate the starting position to close the geometry exactly,
+			// while retaining distinct start/end width and colour.
 			points[segments] = points[0];
 
 			// Set the positions of the LineRenderer to create the orbital path

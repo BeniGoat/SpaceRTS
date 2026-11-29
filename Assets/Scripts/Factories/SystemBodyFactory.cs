@@ -76,8 +76,8 @@ namespace SpaceRTS.Factories
 			OrbitalBodyState orbitalState = new(
                 parentBodyOrbitalState, 
                 orbitalDistance, 
-                -positionInOrbit,                                           // Negative because Unity's coordinate system is left-handed, and we want clockwise rotation
-				orbitalSpeed / simulationClock.BaseSimMinutesPerRealSecond, // temporary bridge until we have a proper simulation time step
+                -positionInOrbit,
+				-orbitalSpeed / simulationClock.BaseSimMinutesPerRealSecond,    // Convert degrees per second to degrees per simulation minute
 				simulationClock.Calendar.ElapsedMinutes);
 
 			// Disable only the legacy orbital Rotator on this factory wrapper.
