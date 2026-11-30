@@ -15,7 +15,7 @@ namespace SpaceRTS.Managers
 		private SimulationClockManager simulationClockManager;
 
 		/// <summary>
-		/// Gets the priority value used to order this strategy.
+		/// Gets the priority used to order this simulation system.
 		/// </summary>
 		public int Priority => SimulationPriorities.ShipMovement;
 
@@ -44,20 +44,21 @@ namespace SpaceRTS.Managers
 		}
 
 		/// <summary>
-		/// Advances travel state for all active ships for the current simulation tick.
+		/// Advances active travel and attempts eligible orbital insertion for the current simulation tick.
 		/// </summary>
-		/// <remarks>Computes a non-negative time step, removes missing ship references, finalizes ships that have
-		/// arrived, and updates in-transit ships.</remarks>
-		/// <param name="tick">Simulation tick data that supplies the elapsed simulation minutes used to compute the real-time step.</param>
+		/// <remarks>Insertion is first attempted in the tick that reaches the arrival radius. Pending insertion
+		/// retries once on each subsequent tick; missing or inactive routes are removed.</remarks>
+		/// <param name="tick">Authoritative simulation minutes and tick identity for this step.</param>
 		public void Execute(in SimulationTick tick)
 		{
+			ulong tickSequence = tick.Sequence;
 			// Process the movement of all registered ships for this simulation tick.
 			MovementExecuteCore.Execute(
 				this.activeShips,
 				tick.TickMinutes,
-				ship => ship == null,
-				ship => ship.HasArrived,
-				ship => ship.CompleteTravel(),
+				ship => ship == null || !ship.HasActiveRoute,
+				ship => ship.IsAwaitingOrbitalInsertion,
+				ship => ship.AttemptOrbitalInsertion(tickSequence),
 				(ship, minutes) => ship.ProcessTravelTick(minutes));
 		}
 

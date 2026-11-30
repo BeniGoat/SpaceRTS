@@ -4,19 +4,35 @@ using UnityEngine;
 namespace SpaceRTS.Simulation.State
 {
 	/// <summary>
-	/// Represents the travel state of a ship, including its current position, destination, speed, and arrival status.
+	/// Authoritative movement data for a fixed-destination travel leg, independent of route lifecycle and slot ownership.
 	/// </summary>
+	/// <remarks>Reaching the arrival radius permits orbital insertion; it does not establish occupancy.</remarks>
 	public sealed class ShipTravelState : StateBase
 	{
+		/// <summary>
+		/// Gets authoritative position during this travel leg.
+		/// </summary>
 		public Vector3 Position { get; private set; }
 
+		/// <summary>
+		/// Gets the fixed destination snapshot; moving-target tracking is not implemented here.
+		/// </summary>
 		public Vector3 DestinationPosition { get; }
 
+		/// <summary>
+		/// Gets the movement speed expressed in units per simulation minute.
+		/// </summary>
 		public float SpeedUnitsPerSimulationMinute { get; }
 
+		/// <summary>
+		/// Gets the radius where travel stops and orbital insertion becomes eligible.
+		/// </summary>
 		public float ArrivalRadius { get; }
 
-		public bool HasArrived { get; private set; }
+		/// <summary>
+		/// Gets a value indicating whether the arrival radius has been reached.
+		/// </summary>
+		public bool HasReachedArrivalRadius { get; private set; }
 
 		/// <summary>
 		/// Gets the distance remaining before entering the arrival radius.
@@ -51,7 +67,7 @@ namespace SpaceRTS.Simulation.State
 			this.SpeedUnitsPerSimulationMinute = speedUnitsPerSimulationMinute;
 			this.ArrivalRadius = arrivalRadius;
 			// Check if the ship is already within the arrival radius at initialization.
-			this.HasArrived = this.RemainingDistance <= 0f;
+			this.HasReachedArrivalRadius = this.RemainingDistance <= 0f;
 		}
 
 		/// <summary>
@@ -68,7 +84,7 @@ namespace SpaceRTS.Simulation.State
 			if (tickMinutes <= 0)
 				throw new ArgumentOutOfRangeException(nameof(tickMinutes), "Tick minutes must be positive.");
 
-			if (this.HasArrived || this.SpeedUnitsPerSimulationMinute <= 0f)
+			if (this.HasReachedArrivalRadius || this.SpeedUnitsPerSimulationMinute <= 0f)
 				return;
 
 			// Calculate the distance to move based on speed and elapsed simulation time.
@@ -85,7 +101,7 @@ namespace SpaceRTS.Simulation.State
 				this.DestinationPosition,
 				distanceToMove);
 
-			this.HasArrived = reachesArrivalRadius;
+			this.HasReachedArrivalRadius = reachesArrivalRadius;
 		}
 	}
 }

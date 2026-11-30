@@ -106,6 +106,29 @@ Current behavior mixes frame-driven updates (`Time.deltaTime`) with clock-driven
 - Refactor touches core gameplay flow; regression risk is moderate.
 - Visual smoothness may temporarily degrade until interpolation pass is added.
 
+## Current lifecycle and position-authority boundary
+
+- `ShipTravelState` owns movement data and authoritative position for a fixed
+  travel leg. Reaching its arrival radius makes insertion eligible; it does not
+  establish orbital occupancy.
+- `ShipRoutePhase` selects lifecycle behavior: idle, travelling, or awaiting
+  orbital insertion. `ArrivalAttemptResult` describes an insertion attempt;
+  `LastTerminationReason` records route history, not ship-lifetime status.
+- Insertion is first attempted in the simulation tick that reaches the arrival
+  radius. Pending insertion retries at most once per ship on subsequent ticks.
+  Processing retains reverse active-list order, including when factory arrival
+  capacity is limited.
+- `lastPosition` is a fallback snapshot retained after travel ends and refreshed
+  at placement. It is not continuously updated while orbiting and must not be
+  treated as a live authoritative orbital position.
+- Orbital departure and placement still use presentation Transforms. Destination
+  position is a fixed Transform snapshot captured when an order is accepted.
+  Integrating simulation-owned orbital poses and moving destinations remains
+  pending; the lifecycle hardening does not complete this position-authority work.
+- Reservation and occupancy handles are runtime capabilities bound to their
+  issuing registry and ownership generation. They reject stale or wrong-registry
+  operations, but are not a persistence or replay serialization format.
+
 ## Boundary with Phase 03 — Propulsion and Orbital Transfers
 
 Phase 02 establishes deterministic travel infrastructure using simplified
@@ -113,7 +136,8 @@ movement. Physically modeled propulsion and orbital-transfer planning are
 deferred to Phase 03.
 
 ### Preparation completed in Phase 02
-- Authoritative ship state is independent of rendered Transforms.
+- Authoritative travel-leg position is independent of rendered Transforms;
+  orbital departure and placement authority remain pending as described above.
 - Orbital bodies expose simulation-owned positions at simulation timestamps.
 - Pause and speed changes affect simulation progression consistently.
 - Travel execution remains separate from commands and slot reservations.

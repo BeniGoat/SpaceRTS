@@ -18,6 +18,14 @@ namespace SpaceRTS.Models.Components
 		private IOrbitalLayoutStrategy layoutStrategy;
 
 		/// <summary>
+		/// Whether the controller has the dependencies needed for placement.
+		/// </summary>
+		public bool CanPlaceShips =>
+			this.sourceBody != null &&
+			this.orbitAnchor != null &&
+			this.layoutStrategy != null;
+
+		/// <summary>
 		/// Initializes the orbit controller for a source body and optional layout strategy.
 		/// </summary>
 		/// <param name="body">The source body around which ships will orbit.</param>
@@ -25,7 +33,7 @@ namespace SpaceRTS.Models.Components
 		public void Initialise(SystemBody body, IOrbitalLayoutStrategy strategy = null)
 		{
 			this.sourceBody = body;
-			this.layoutStrategy = strategy ?? new ClockwiseCircularOrbitalLayout();
+			this.layoutStrategy = strategy ?? new CircularOrbitalLayout();
 			this.EnsureOrbitAnchor();
 			this.SyncAnchorToSourceBody();
 		}

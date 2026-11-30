@@ -1,3 +1,6 @@
+using System;
+using SpaceRTS.Models.Enums;
+
 namespace SpaceRTS.Models
 {
 	/// <summary>
@@ -6,27 +9,34 @@ namespace SpaceRTS.Models
 	/// </summary>
 	public sealed class OrbitalSlotRegistry
 	{
+		/// <summary>
+		/// Array of slot states representing the current state of each orbital slot.
+		/// </summary>
 		private readonly SlotState[] slots;
-		private readonly int[] reservationTokens;
-		private int nextReservationToken;
+
+		/// <summary>
+		/// Contains the ownership tokens associated with the instance.
+		/// </summary>
+		private readonly ulong[] ownershipTokens;
+
+		/// <summary>
+		/// Represents the next ownership token to assign.
+		/// </summary>
+		private ulong nextOwnershipToken;
 
 		/// <summary>
 		/// Initialises a new instance of the <see cref="OrbitalSlotRegistry"/> class with the specified number of slots.
 		/// </summary>
 		/// <param name="slotCount">The number of orbital slots to manage.</param>
-		/// <exception cref="global::System.ArgumentOutOfRangeException">Thrown if <paramref name="slotCount"/> is less than or equal to zero.</exception>
+		/// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="slotCount"/> is less than or equal to zero.</exception>
 		public OrbitalSlotRegistry(int slotCount)
 		{
 			if (slotCount <= 0)
-				throw new global::System.ArgumentOutOfRangeException(nameof(slotCount));
+				throw new ArgumentOutOfRangeException(nameof(slotCount));
 
-			// Initialize the slots and reservation tokens arrays
+			// Zero tokens represent free slots; generations are never reused.
 			this.slots = new SlotState[slotCount];
-			this.reservationTokens = new int[slotCount];
-			for (int i = 0; i < this.reservationTokens.Length; i++)
-			{
-				this.reservationTokens[i] = -1;
-			}
+			this.ownershipTokens = new ulong[slotCount];
 		}
 		
 		/// <summary>
@@ -67,11 +77,12 @@ namespace SpaceRTS.Models
 					continue;
 
 				// Reserve the slot and generate a unique token for this reservation
+				ulong token = checked(this.nextOwnershipToken + 1UL);
+				this.nextOwnershipToken = token;
 				this.slots[i] = SlotState.Reserved;
-				int token = ++this.nextReservationToken;
-				this.reservationTokens[i] = token;
+				this.ownershipTokens[i] = token;
 				this.ReservedCount++;
-				reservation = new OrbitalSlotReservation(i, token);
+				reservation = new OrbitalSlotReservation(this, i, token);
 				return true;
 			}
 
@@ -92,7 +103,7 @@ namespace SpaceRTS.Models
 
 			// Release the reservation and mark the slot as free
 			this.slots[reservation.SlotIndex] = SlotState.Free;
-			this.reservationTokens[reservation.SlotIndex] = -1;
+			this.ownershipTokens[reservation.SlotIndex] = 0;
 			this.ReservedCount--;
 			return true;
 		}
@@ -118,10 +129,9 @@ namespace SpaceRTS.Models
 
 			// Commit the reservation and mark the slot as occupied
 			this.slots[reservation.SlotIndex] = SlotState.Occupied;
-			this.reservationTokens[reservation.SlotIndex] = -1;
 			this.ReservedCount--;
 			this.OccupiedCount++;
-			occupiedSlot = new OrbitalOccupiedSlot(reservation.SlotIndex);
+			occupiedSlot = new OrbitalOccupiedSlot(this, reservation.SlotIndex, reservation.Token);
 			return true;
 		}
 
@@ -152,12 +162,12 @@ namespace SpaceRTS.Models
 		public bool ReleaseOccupied(OrbitalOccupiedSlot occupiedSlot)
 		{
 			// Validate the occupied slot before releasing it
-			if (!this.IsValidSlotIndex(occupiedSlot.SlotIndex)
-				|| this.slots[occupiedSlot.SlotIndex] != SlotState.Occupied)			
+			if (!this.IsValidOccupiedSlot(occupiedSlot))
 				return false;
 
 			// Release the occupied slot and mark it as free
 			this.slots[occupiedSlot.SlotIndex] = SlotState.Free;
+			this.ownershipTokens[occupiedSlot.SlotIndex] = 0;
 			this.OccupiedCount--;
 			return true;
 		}
@@ -167,10 +177,18 @@ namespace SpaceRTS.Models
 		/// </summary>
 		/// <param name="reservation">The reservation to validate.</param>
 		/// <returns><c>true</c> if the reservation is valid; otherwise, <c>false</c>.</returns>
-		private bool IsValidReservation(OrbitalSlotReservation reservation) 
-			=> this.IsValidSlotIndex(reservation.SlotIndex)
+		public bool IsValidReservation(OrbitalSlotReservation reservation)
+			=> reservation.IsValid && ReferenceEquals(reservation.Registry, this)
+			&& this.IsValidSlotIndex(reservation.SlotIndex)
 			&& this.slots[reservation.SlotIndex] == SlotState.Reserved
-			&& this.reservationTokens[reservation.SlotIndex] == reservation.Token;
+			&& this.ownershipTokens[reservation.SlotIndex] == reservation.Token;
+
+		/// <summary>Checks owning registry, occupied state, and generation to reject stale handles.</summary>
+		public bool IsValidOccupiedSlot(OrbitalOccupiedSlot occupiedSlot)
+			=> occupiedSlot.IsValid && ReferenceEquals(occupiedSlot.Registry, this)
+			&& this.IsValidSlotIndex(occupiedSlot.SlotIndex)
+			&& this.slots[occupiedSlot.SlotIndex] == SlotState.Occupied
+			&& this.ownershipTokens[occupiedSlot.SlotIndex] == occupiedSlot.Token;
 
 		/// <summary>
 		/// Determines whether a slot index is within the bounds of the slots collection.
@@ -179,71 +197,72 @@ namespace SpaceRTS.Models
 		/// <returns><see langword="true"/> if <paramref name="slotIndex"/> is greater than or equal to 0 and less than the number of
 		/// slots; otherwise, <see langword="false"/>.</returns>
 		private bool IsValidSlotIndex(int slotIndex) => slotIndex >= 0 && slotIndex < this.slots.Length;
-
-		/// <summary>
-		/// Represents the state of an orbital slot in the registry.
-		/// </summary>
-		private enum SlotState
-		{
-			Free,
-			Reserved,
-			Occupied,
-		}
 	}
 
 	/// <summary>
-	/// Reservation handle for a specific orbital slot.
+	/// Runtime reservation handle minted by its owning registry. Not a persistence identifier.
 	/// </summary>
 	public readonly struct OrbitalSlotReservation
 	{
 		/// <summary>
 		/// Represents a reservation that does not refer to any valid orbital slot.
 		/// </summary>
-		public static OrbitalSlotReservation None => new(-1, -1);
+		public static OrbitalSlotReservation None => default;
 
 		/// <summary>
-		/// Initializes a new instance of the OrbitalSlotReservation class with the specified slot index and reservation
-		/// token.
+		/// Creates a reservation capability for a registry and generation.
 		/// </summary>
+		/// <param name="registry">The issuing registry.</param>
 		/// <param name="slotIndex">Zero-based index of the orbital slot to reserve.</param>
 		/// <param name="token">Token that identifies the reservation.</param>
-		public OrbitalSlotReservation(int slotIndex, int token)
+		internal OrbitalSlotReservation(OrbitalSlotRegistry registry, int slotIndex, ulong token)
 		{
+			this.Registry = registry;
 			this.SlotIndex = slotIndex;
 			this.Token = token;
 		}
 
 		public int SlotIndex { get; }
 
-		public int Token { get; }
+		public ulong Token { get; }
+
+		internal OrbitalSlotRegistry Registry { get; }
 
 		/// <summary>
-		/// Gets a value indicating whether the reservation is valid (i.e., it refers to a valid slot index and has a non-negative token).
+		/// Gets whether this is an initialized handle. Current ownership must be validated by its registry.
 		/// </summary>
-		public bool IsValid => this.SlotIndex >= 0 && this.Token >= 0;
+		public bool IsValid => this.Registry != null && this.SlotIndex >= 0 && this.Token > 0;
 	}
 
 	/// <summary>
-	/// Occupancy handle for a specific orbital slot.
+	/// Runtime occupied-slot handle bound to its issuing registry and ownership generation.
 	/// </summary>
 	public readonly struct OrbitalOccupiedSlot
 	{
-		public static OrbitalOccupiedSlot None => new(-1);
+		public static OrbitalOccupiedSlot None => default;
 
 		/// <summary>
-		/// Initializes a new instance of the OrbitalOccupiedSlot class with the specified slot index.
+		/// Creates an occupied-slot capability for a registry and generation.
 		/// </summary>
+		/// <param name="registry">The issuing registry.</param>
 		/// <param name="slotIndex">Zero-based index of the orbital slot to occupy.</param>
-		public OrbitalOccupiedSlot(int slotIndex)
+		/// <param name="token">The generation of this ownership.</param>
+		internal OrbitalOccupiedSlot(OrbitalSlotRegistry registry, int slotIndex, ulong token)
 		{
+			this.Registry = registry;
 			this.SlotIndex = slotIndex;
+			this.Token = token;
 		}
 
 		public int SlotIndex { get; }
 
+		public ulong Token { get; }
+
+		internal OrbitalSlotRegistry Registry { get; }
+
 		/// <summary>
-		/// Gets a value indicating whether the slot index is valid.
+		/// Gets whether this is an initialized handle. Current ownership must be validated by its registry.
 		/// </summary>
-		public bool IsValid => this.SlotIndex >= 0;
+		public bool IsValid => this.Registry != null && this.SlotIndex >= 0 && this.Token > 0;
 	}
 }

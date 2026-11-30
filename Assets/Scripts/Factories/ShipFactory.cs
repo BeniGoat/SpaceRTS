@@ -1,6 +1,9 @@
 using SpaceRTS.Models;
 using SpaceRTS.Models.Components;
 using SpaceRTS.Models.Interfaces;
+using SpaceRTS.Simulation;
+using SpaceRTS.Simulation.Enums;
+using System;
 using UnityEngine;
 
 namespace SpaceRTS.Factories
@@ -19,10 +22,14 @@ namespace SpaceRTS.Factories
 		[SerializeField, Min(0.01f)] private float bodyRadiusPerAdditionalSlot = 0.05f;
 		[SerializeField, Min(0.1f)] private float shipPrefabScale = 0.25f;
 
+		[Tooltip("Maximum successful orbital insertions per simulation tick. Zero means unlimited.")]
+		[SerializeField, Min(0)] private int maxArrivalsPerTick = 0;
+
 		private SystemBody sourceBody;
 		private ShipOrbitController orbitController;
 		private OrbitalSlotRegistry slotRegistry;
 		private IOrbitalLayoutStrategy orbitalLayout;
+		private ArrivalPlacementGate arrivalGate;
 
 		/// <summary>
 		/// Gets a value indicating whether there are available orbital slots.
@@ -35,10 +42,11 @@ namespace SpaceRTS.Factories
 			if (this.sourceBody == null)
 				return;
 
-			// Initialize the orbital slot registry and layout strategy based on the source body's properties.
+			// Initialize the orbital slot registry, arrival gate, and orbital layout strategy based on the source body's properties.
 			int orbitalSlotCount = this.GetOrbitalSlotCount();
 			this.slotRegistry = new OrbitalSlotRegistry(orbitalSlotCount);
-			this.orbitalLayout = new ClockwiseCircularOrbitalLayout();
+			this.arrivalGate = new ArrivalPlacementGate(orbitalSlotCount, this.maxArrivalsPerTick);
+			this.orbitalLayout = new CircularOrbitalLayout();
 
 			// Initialize the orbit controller with the source body and layout strategy.
 			this.orbitController = this.GetComponent<ShipOrbitController>();
@@ -96,87 +104,191 @@ namespace SpaceRTS.Factories
 		}
 
 		/// <summary>
-		/// Commits a reservation and places the arriving ship in the associated slot.
+		/// Validates the occupied handle's issuing registry and current generation.
+		/// </summary>
+		/// <param name="occupiedSlot">The occupied orbital slot to validate.</param>
+		/// <returns>True if the occupied slot is valid; otherwise, false.</returns>
+		public bool IsOccupiedSlotValid(OrbitalOccupiedSlot occupiedSlot) =>
+			this.slotRegistry != null && this.slotRegistry.IsValidOccupiedSlot(occupiedSlot);
+
+		/// <summary>
+		/// Determines whether the specified orbital slot reservation is valid in the current slot registry.
+		/// </summary>
+		/// <param name="reservation">The reservation to validate.</param>
+		/// <returns><see langword="true"/> if a slot registry is available and the reservation is valid in that registry; otherwise,
+		/// <see langword="false"/>.</returns>
+		public bool IsReservationValid(OrbitalSlotReservation reservation) =>
+			this.slotRegistry != null &&
+			this.slotRegistry.IsValidReservation(reservation);
+
+		/// <summary>Suspends insertion without cancelling existing reservations. Apply through simulation commands or events.</summary>
+		public void SetArrivalSuspended(bool suspended)
+		{
+			if (this.arrivalGate == null)
+				throw new InvalidOperationException("The factory must be initialized before changing arrival blockers.");
+			this.arrivalGate.IsSuspended = suspended;
+		}
+
+		/// <summary>Marks a slot's insertion area obstructed without reserving or occupying the slot.</summary>
+		public void SetArrivalSlotBlocked(int slotIndex, bool blocked)
+		{
+			if (this.arrivalGate == null)
+				throw new InvalidOperationException("The factory must be initialized before changing arrival blockers.");
+			this.arrivalGate.SetSlotBlocked(slotIndex, blocked);
+		}
+
+		/// <summary>
+		/// Places the arriving ship, commits its reservation, and records complete orbital ownership before returning success.
 		/// </summary>
 		/// <param name="ship">The ship to place in the reserved slot.</param>
 		/// <param name="reservation">The reserved orbital slot.</param>
-		/// <param name="occupiedSlot">The occupied orbital slot after the ship is placed.</param>
-		/// <returns>True if the ship was successfully placed in the reserved slot; otherwise, false.</returns>
-		public bool CommitReservedArrival(
+		/// <param name="tickSequence">The sequence of the currently processed simulation tick.</param>
+		/// <returns>An <see cref="ArrivalAttemptResult"/> indicating the outcome of the attempt to place the ship in the reserved slot.</returns>
+		public ArrivalAttemptResult CommitReservedArrival(
 			Ship ship,
 			OrbitalSlotReservation reservation,
-			out OrbitalOccupiedSlot occupiedSlot)
+			ulong tickSequence)
 		{
-			occupiedSlot = OrbitalOccupiedSlot.None;
-			if (ship == null || this.slotRegistry == null || this.sourceBody == null || this.orbitController == null)
-				return false;
+			if (ship == null)
+				throw new ArgumentNullException(nameof(ship), "Ship cannot be null when committing a reserved arrival.");
 
-			// If the reservation is invalid or cannot be committed, return false.
-			if (!this.slotRegistry.TryCommitReservation(reservation, out OrbitalOccupiedSlot committedSlot))
-				return false;
-
-			// Attempt to place the ship in the committed slot.
-			bool isPlaced = this.orbitController.TryPlaceShip(
-				ship,
-				committedSlot.SlotIndex,
-				this.slotRegistry.SlotCount,
-				this.sourceBody.OrbitalRadius);
-
-			// If placement fails, release the occupied slot and return false.
-			if (!isPlaced)
+			// Validate that the factory has the necessary components to place ships.
+			if (this.sourceBody == null ||
+				this.slotRegistry == null ||
+				this.arrivalGate == null ||
+				this.orbitController == null ||
+				!this.orbitController.CanPlaceShips)
 			{
-				this.slotRegistry.ReleaseOccupied(committedSlot);
-				return false;
+				return ArrivalAttemptResult.DestinationUnavailable;
 			}
 
-			ship.CurrentSystemBody = this.sourceBody;
-			occupiedSlot = committedSlot;
-			return true;
+			// Validate the reservation before committing it
+			if (!this.IsReservationValid(reservation))
+				return ArrivalAttemptResult.InvalidReservation;
+
+			// Validate that the ship is in a state that allows it to commit to the reserved arrival
+			ship.ValidateReservedArrival(this, reservation);
+
+			// Check if the arrival gate is currently blocked for the reserved slot at this tick sequence
+			if (this.arrivalGate.IsBlocked(reservation.SlotIndex, tickSequence))
+				return ArrivalAttemptResult.RetryPending;
+
+			// Store the ship's current transform state in case we need to revert
+			Transform shipTransform = ship.transform;
+			Transform previousParent = shipTransform.parent;
+			shipTransform.GetLocalPositionAndRotation(
+				out Vector3 previousPosition,
+				out Quaternion previousRotation);
+			Vector3 previousScale = shipTransform.localScale;
+			bool isCommitted = false;
+
+			try
+			{
+				// Attempt to place the ship in the reserved orbital slot
+				if (!this.orbitController.TryPlaceShip(
+					ship,
+					reservation.SlotIndex,
+					this.slotRegistry.SlotCount,
+					this.sourceBody.OrbitalRadius))
+				{
+					// Temporary blockers were checked before placement; dependency loss is terminal.
+					return this.IsReservationValid(reservation)
+						? ArrivalAttemptResult.DestinationUnavailable
+						: ArrivalAttemptResult.InvalidReservation;
+				}
+
+				// Attempt to commit the reservation and mark the slot as occupied
+				if (!this.slotRegistry.TryCommitReservation(reservation, out OrbitalOccupiedSlot occupiedSlot))				
+					return ArrivalAttemptResult.InvalidReservation;				
+
+				// Update the ship's state to reflect the successful arrival and placement
+				isCommitted = true;
+				this.arrivalGate.RecordSuccessfulArrival(tickSequence);
+				ship.SetInOrbit(this, this.sourceBody, occupiedSlot);
+				return ArrivalAttemptResult.Succeeded;
+			}
+			finally
+			{
+				// If the commit failed and the ship's transform was modified, revert it to its previous state
+				if (!isCommitted && shipTransform != null)
+				{
+					shipTransform.SetParent(previousParent, worldPositionStays: false);
+					shipTransform.SetLocalPositionAndRotation(
+						previousPosition, previousRotation);
+					shipTransform.localScale = previousScale;
+				}
+			}
 		}
 
 		/// <summary>
 		/// Spawns a ship and places it in the next available orbit slot.
 		/// </summary>
-		public Ship GenerateShipInOrbit(out OrbitalOccupiedSlot occupiedSlot)
+		public Ship GenerateShipInOrbit()
 		{
-			occupiedSlot = OrbitalOccupiedSlot.None;
-			if (this.slotRegistry == null || this.sourceBody == null || this.orbitController == null)
+			// Validate that the factory has the necessary components to place ships.
+			if (this.slotRegistry == null || 
+				this.sourceBody == null || 
+				this.orbitController == null || 
+				!this.slotRegistry.TryOccupyNext(out OrbitalOccupiedSlot committedSlot))
 			{
 				return null;
 			}
 
-			if (!this.slotRegistry.TryOccupyNext(out OrbitalOccupiedSlot committedSlot))
+			// Attempt to place the ship in the committed orbital slot
+			Ship newShip = null;
+			GameObject spawnedObject = null;
+			bool succeeded = false;
+			try
 			{
-				return null;
-			}
+				// Instantiate the ship prefab and attempt to place it in the committed orbital slot
+				newShip = Instantiate(this.shipPrefab);
+				spawnedObject = newShip.gameObject;
+				if (!this.orbitController.TryPlaceShip(
+					newShip,
+					committedSlot.SlotIndex,
+					this.slotRegistry.SlotCount,
+					this.sourceBody.OrbitalRadius))
+				{
+					return null;
+				}
 
-			Ship newShip = Instantiate(this.shipPrefab);
-			bool placed = this.orbitController.TryPlaceShip(
-				newShip,
-				committedSlot.SlotIndex,
-				this.slotRegistry.SlotCount,
-				this.sourceBody.OrbitalRadius);
-			if (!placed)
+				// Set the ship's scale and assign it to the source body and occupied slot.
+				newShip.transform.localScale = this.shipPrefab.transform.localScale * this.shipPrefabScale;
+				newShip.SetInOrbit(this, this.sourceBody, committedSlot);
+				succeeded = true;
+				return newShip;
+			}
+			finally
 			{
-				Destroy(newShip.gameObject);
-				this.slotRegistry.ReleaseOccupied(committedSlot);
-				return null;
-			}
+				// If the placement or initialization failed, clean up by releasing the occupied slot and destroying the spawned ship.
+				if (!succeeded)
+				{
+					// Clear ownership before releasing the slot so delayed OnDestroy cannot release a reused slot.
+					if (newShip != null)
+						newShip.ClearOrbitalOwnership();
 
-			newShip.transform.localScale = this.shipPrefab.transform.localScale * this.shipPrefabScale;
-			newShip.CurrentSystemBody = this.sourceBody;
-			occupiedSlot = committedSlot;
-			return newShip;
+					this.slotRegistry.ReleaseOccupied(committedSlot);
+
+					// Destroy the spawned ship if it was created but not successfully placed or initialized.
+					if (spawnedObject != null)
+					{
+						if (Application.isPlaying)
+							Destroy(spawnedObject);
+						else
+							DestroyImmediate(spawnedObject);
+					}
+				}
+			}
 		}
 
 		/// <summary>
-		/// Backward-compatible overload returning only the spawned ship.
+		/// Calculates the number of orbital slots from the source body's world radius using the configured slot scaling and
+		/// limits.
 		/// </summary>
-		public Ship GenerateShipInOrbit()
-		{
-			return this.GenerateShipInOrbit(out _);
-		}
-
+		/// <remarks>Additional slots are computed by dividing the world radius by the radius-per-slot value and
+		/// rounding down to the nearest integer before applying bounds.</remarks>
+		/// <returns>The orbital slot count, including additional slots from radius scaling, clamped between the minimum and maximum
+		/// allowed slot counts.</returns>
 		private int GetOrbitalSlotCount()
 		{
 			int additionalSlots = Mathf.FloorToInt(

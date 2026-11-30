@@ -38,7 +38,7 @@ namespace SpaceRTS.Simulation.Tests
 			Assert.AreEqual(0L, clockA.PendingTickCount);
 			Assert.AreEqual(0L, clockB.PendingTickCount);
 			Assert.AreEqual(stateA.Position, stateB.Position);
-			Assert.AreEqual(stateA.HasArrived, stateB.HasArrived);
+			Assert.AreEqual(stateA.HasReachedArrivalRadius, stateB.HasReachedArrivalRadius);
 			Assert.AreEqual(95f, stateA.RemainingDistance, 0.001f);
 		}
 
@@ -83,7 +83,7 @@ namespace SpaceRTS.Simulation.Tests
 			Assert.AreEqual(GameSpeed.Paused, clock.EffectiveSpeed);
 			Assert.AreEqual(0UL, clock.TickSequence);
 			Assert.AreEqual(Vector3.zero, state.Position);
-			Assert.IsFalse(state.HasArrived);
+			Assert.IsFalse(state.HasReachedArrivalRadius);
 		}
 
 		[TestCase(GameSpeed.x1, 60, 5f)]
@@ -104,7 +104,7 @@ namespace SpaceRTS.Simulation.Tests
 			Assert.AreEqual((ulong)expectedTicks, clock.TickSequence);
 			Assert.AreEqual(0L, clock.PendingTickCount);
 			Assert.AreEqual(expectedDistance, state.Position.x, 0.001f);
-			Assert.IsFalse(state.HasArrived);
+			Assert.IsFalse(state.HasReachedArrivalRadius);
 		}
 
 		[Test]
@@ -125,7 +125,7 @@ namespace SpaceRTS.Simulation.Tests
 			Assert.AreEqual(1UL, clock.TickSequence);
 			Assert.AreEqual(0.08f, state.Position.x, 0.00001f);
 			Assert.AreEqual(0f, state.RemainingDistance, 0.00001f);
-			Assert.IsTrue(state.HasArrived);
+			Assert.IsTrue(state.HasReachedArrivalRadius);
 		}
 
 		[Test]

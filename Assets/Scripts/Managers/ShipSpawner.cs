@@ -81,12 +81,11 @@ namespace SpaceRTS.Managers
 				return;
 
 			// Generate a new ship in orbit using the ship factory. If no ship can be generated, return early.
-			Ship newShip = shipFactory.GenerateShipInOrbit(out OrbitalOccupiedSlot occupiedSlot);
+			Ship newShip = shipFactory.GenerateShipInOrbit();
 			if (newShip == null)
 				return;
 
-			// Set the ship in orbit at the occupied slot and publish a ShipBuiltEvent if the ship is selectable.
-			newShip.SetInOrbit(occupiedSlot);
+			// Publish a ShipBuiltEvent if the ship is selectable.
 			if (newShip.TryGetComponent<ISelectable>(out var selectableShip))
 			{
 				EventBus.Publish(new ShipBuiltEvent { ShipSelection = selectableShip });

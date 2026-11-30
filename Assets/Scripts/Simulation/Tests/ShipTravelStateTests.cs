@@ -21,7 +21,7 @@ namespace SpaceRTS.Simulation.Tests
 
 			Assert.AreEqual(6f, state.Position.x, 0.00001f);
 			Assert.AreEqual(3f, state.RemainingDistance, 0.00001f);
-			Assert.IsFalse(state.HasArrived);
+			Assert.IsFalse(state.HasReachedArrivalRadius);
 		}
 
 		[Test]
@@ -32,7 +32,7 @@ namespace SpaceRTS.Simulation.Tests
 			state.Advance(100);
 
 			Assert.AreEqual(9f, state.Position.x, 0.00001f);
-			Assert.IsTrue(state.HasArrived);
+			Assert.IsTrue(state.HasReachedArrivalRadius);
 
 			state.Advance(1);
 
@@ -61,7 +61,7 @@ namespace SpaceRTS.Simulation.Tests
 				second.Advance(1);
 
 				Assert.AreEqual(first.Position, second.Position);
-				Assert.AreEqual(first.HasArrived, second.HasArrived);
+				Assert.AreEqual(first.HasReachedArrivalRadius, second.HasReachedArrivalRadius);
 			}
 		}
 

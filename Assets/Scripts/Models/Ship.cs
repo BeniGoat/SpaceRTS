@@ -1,6 +1,8 @@
+using System;
 using SpaceRTS.Factories;
 using SpaceRTS.Models.Components;
 using SpaceRTS.Models.Interfaces;
+using SpaceRTS.Simulation.Enums;
 using SpaceRTS.Simulation.State;
 using UnityEngine;
 
@@ -24,7 +26,15 @@ namespace SpaceRTS.Models
 		[SerializeField] private float travelFacingYawOffsetDegrees = 0f;
 
 		private ISelectable selectable;
+
+		/// <summary>
+		/// Provides pathfinding services for ship navigation.
+		/// </summary>
 		private ShipPathFinder pathFinder;
+
+		/// <summary>
+		/// Represents the destination system body.
+		/// </summary>
 		private SystemBody destinationBody;
 
 		/// <summary>
@@ -34,13 +44,32 @@ namespace SpaceRTS.Models
 
 		/// <summary>
 		/// Reservation handle for the destination slot while the ship is in transit.
+		/// Defaults to <see cref="OrbitalSlotReservation.None"/> when no reservation is active.
 		/// </summary>
-		private OrbitalSlotReservation destinationReservation;
+		private OrbitalSlotReservation destinationReservation = OrbitalSlotReservation.None;
 
 		/// <summary>
 		/// Occupied slot handle for the ship's current orbit location.
+		/// Defaults to <see cref="OrbitalOccupiedSlot.None"/> when the ship is not in orbit.
 		/// </summary>
-		private OrbitalOccupiedSlot occupiedSlot;
+		private OrbitalOccupiedSlot occupiedSlot = OrbitalOccupiedSlot.None;
+
+		/// <summary>
+		/// Ship factory currently marked as occupied.
+		/// </summary>
+		private ShipFactory occupiedFactory;
+
+		/// <summary>
+		/// Selects lifecycle behavior independently of the travel leg's movement data.
+		/// </summary>
+		private ShipRoutePhase routePhase = ShipRoutePhase.Idle;
+
+		/// <summary>
+		/// Cached fallback position from travel or placement, retained after a route ends.
+		/// </summary>
+		/// <remarks>Not a live authoritative orbital position. Orbit motion does not update this cache;
+		/// departure and placement still read presentation Transforms until orbital authority is integrated.</remarks>
+		private Vector3 lastPosition;
 
 		/// <summary>
 		/// Represents the ship's current travel state.
@@ -48,137 +77,333 @@ namespace SpaceRTS.Models
 		private ShipTravelState travelState;
 
 		/// <summary>
-		/// Gets or sets the current system body where the ship is located.
+		/// Gets the system body whose orbital slot the ship currently occupies.
 		/// </summary>
-		public SystemBody CurrentSystemBody { get; set; }
+		public SystemBody CurrentSystemBody { get; private set; }
 
 		/// <summary>
-		/// Gets a value indicating whether the ship has arrived at its destination system body.
+		/// Gets the route lifecycle phase. Idle means no active route, not necessarily successful arrival.
 		/// </summary>
-		internal bool HasArrived => this.travelState?.HasArrived ?? false;
+		public ShipRoutePhase RoutePhase => this.routePhase;
+
+		/// <summary>
+		/// Gets a value indicating whether the ship currently has an active route.
+		/// </summary>
+		public bool HasActiveRoute => this.routePhase != ShipRoutePhase.Idle;
+
+		/// <summary>
+		/// Gets the historical outcome of the most recent route. It remains unchanged while a new route runs.
+		/// </summary>
+		/// <remarks>This is not ship-lifetime status; destroying an idle ship does not end another route.</remarks>
+		public RouteTerminationReason LastTerminationReason { get; private set; }
+
+		/// <summary>
+		/// Gets a value indicating whether the ship is awaiting orbital insertion at its destination system body.
+		/// </summary>
+		internal bool IsAwaitingOrbitalInsertion => this.routePhase == ShipRoutePhase.AwaitingOrbitalInsertion;
 
 		private void Awake()
 		{
+			// Initialize the ship's last known position to its current transform position.
+			this.lastPosition = this.transform.position;
+
+			// Configure the selection outline for the ship's selectable component.
 			this.selectable = this.GetComponent<SelectableComponent>();
-			this.pathFinder = this.GetComponent<ShipPathFinder>();
 			this.selectable.ConfigureSelectionOutline(1f);
+
+			this.pathFinder = this.GetComponent<ShipPathFinder>();
+		}
+
+		private void OnDestroy()
+		{
+			// If the ship is destroyed while in transit, terminate the route and release any reserved slots.
+			this.TerminateRoute(RouteTerminationReason.ShipDestroyed);
+
+			// If the ship is destroyed while occupying a slot, notify the occupied factory of departure.
+			ShipFactory factory = this.occupiedFactory;
+			OrbitalOccupiedSlot slot = this.occupiedSlot;
+			this.ClearOrbitalOwnership();
+
+			// Notify the factory of departure if the ship was occupying a valid slot.
+			if (factory != null && slot.IsValid)
+				factory.NotifyDeparture(slot);
 		}
 
 		/// <summary>
 		/// Attempts to set the destination system body for the ship.
 		/// A valid destination reserves a specific slot at the target factory.
 		/// </summary>
+		/// <remarks>Travel targets a fixed snapshot of the destination Transform. Orbital departure also uses
+		/// presentation position; simulation-owned moving destinations and orbital poses are not integrated yet.</remarks>
 		/// <param name="target">The target system body to set as the destination.</param>
 		/// <returns>True if the destination was successfully set; otherwise, false.</returns>
 		public bool SetDestination(SystemBody target)
 		{
+			// Validate the target system body before proceeding.
+			// If the target is null or the same as the current system body, return false.
 			if (target == null || target == this.CurrentSystemBody)
 				return false;
 
-			// Reserve a slot at the target factory for the ship's arrival.
+			// Attempt to retrieve the ship factory associated with the target system body.
+			// If no factory is found, return false.
 			ShipFactory targetFactory = ShipFactory.GetForBody(target);
-			if (targetFactory == null || !targetFactory.TryReserveSlot(out OrbitalSlotReservation targetReservation))
+			if (targetFactory == null)
 				return false;
+
+			// Orbital departure still uses the existing presentation pose.
+			// In-transit orders use travel authority; ended routes use the cached fallback.
+			Vector3 startingPosition = this.travelState?.Position ??
+				(this.occupiedSlot.IsValid
+					? this.transform.position
+					: this.lastPosition);
 
 			// Create a new travel state for the ship, starting from its current position and moving toward the target position.
 			ShipTravelState nextTravelState = new(
-				this.travelState?.Position ?? this.transform.position,
+				startingPosition,
 				target.transform.position,
 				this.travelSpeedUnitsPerSimulationMinute,
 				target.OrbitalRadius);
 
-			// Release the current occupied slot if the ship is already in orbit.
+			// Attempt to reserve a slot at the target factory for the ship's arrival.
+			if (!targetFactory.TryReserveSlot(out OrbitalSlotReservation reservation))
+				return false;
+
+			// Release source occupancy only after securing the destination reservation.
 			if (this.occupiedSlot.IsValid)
 			{
-				ShipFactory sourceFactory = ShipFactory.GetForBody(this.CurrentSystemBody);
-				if (sourceFactory == null || !sourceFactory.NotifyDeparture(this.occupiedSlot))
+				// If the notification fails, release the new reservation and abort the destination change.
+				if (this.occupiedFactory == null || !this.occupiedFactory.NotifyDeparture(this.occupiedSlot))
 				{
-					targetFactory.ReleaseReservation(targetReservation);
+					targetFactory.ReleaseReservation(reservation);
 					return false;
 				}
 
+				// Clear the occupied slot and factory references, and unparent the ship from the orbit anchor.
 				this.occupiedSlot = OrbitalOccupiedSlot.None;
+				this.occupiedFactory = null;
 				this.transform.SetParent(null, worldPositionStays: true);
 			}
 
-			// Replace previous destination reservation only after the new reservation is secured.
-			if (this.destinationFactory != null && this.destinationReservation.IsValid)
-			{
-				this.destinationFactory.ReleaseReservation(this.destinationReservation);
-			}
+			// The replacement reservation is secured before ending the old route.
+			this.TerminateRoute(RouteTerminationReason.Superseded);
 
+			// Clear the current system body reference and update the last known position to the starting position.
+			this.CurrentSystemBody = null;
+			this.lastPosition = startingPosition;
+
+			// Update the ship's destination fields and travel state to reflect the new route.
 			this.destinationBody = target;
 			this.destinationFactory = targetFactory;
-			this.destinationReservation = targetReservation;
-
-			// Update the ship's travel state to begin moving toward the new destination.
+			this.destinationReservation = reservation;
 			this.travelState = nextTravelState;
+
+			// Reaching the radius allows insertion attempts; it does not establish occupancy.
+			this.routePhase = nextTravelState.HasReachedArrivalRadius
+				? ShipRoutePhase.AwaitingOrbitalInsertion
+				: ShipRoutePhase.Travelling;
+
+			// Visualize the path to the destination using the ship's pathfinder component.
 			this.pathFinder.ShowPath(target.transform);
 			return true;
 		}
 
 		/// <summary>
-		/// Commits the reserved destination slot and places the ship in orbit.
+		/// Attempts orbital insertion and handles terminal route outcomes without conflating success with route removal.
 		/// </summary>
-		/// <returns><c>true</c> if the travel was successfully completed; otherwise, <c>false</c>.</returns>
-		internal bool CompleteTravel()
+		/// <param name="tickSequence">Simulation tick sequence used when committing the reserved arrival attempt.</param>
+		/// <returns>The insertion outcome, or NotAttempted when the route is not awaiting insertion.</returns>
+		/// <exception cref="InvalidOperationException">Thrown when the arrival attempt returns an unexpected result value.</exception>
+		internal ArrivalAttemptResult AttemptOrbitalInsertion(ulong tickSequence)
 		{
-			if (this.destinationFactory == null || !this.destinationReservation.IsValid)			
-				return false;
+			if (!this.IsAwaitingOrbitalInsertion)
+				return ArrivalAttemptResult.NotAttempted;
 
-			// Commit the reserved slot at the destination factory.
-			// If the commit fails, keep the route context and continue trying on later frames.
-			if (!this.destinationFactory.CommitReservedArrival(
-				this,
-				this.destinationReservation,
-				out OrbitalOccupiedSlot committedSlot))
+			// If the destination body or factory is missing, terminate the route as unavailable.
+			if (this.destinationBody == null || this.destinationFactory == null)
 			{
-				// Remain arrived and retry completion on the next tick.
-				return false;
+				this.TerminateRoute(RouteTerminationReason.DestinationUnavailable);
+				return ArrivalAttemptResult.DestinationUnavailable;
 			}
 
-			this.occupiedSlot = committedSlot;
-			this.destinationFactory = null;
-			this.destinationReservation = OrbitalSlotReservation.None;
-			this.destinationBody = null;
-			this.travelState = null;
-			this.pathFinder.HidePath();
-			return true;
+			// The factory returns success only after recording occupancy and finishing the route.
+			ArrivalAttemptResult result = this.destinationFactory.CommitReservedArrival(
+				this,
+				this.destinationReservation,
+				tickSequence);
+
+			switch (result)
+			{
+				// The ship successfully arrived and was placed in orbit.
+				case ArrivalAttemptResult.Succeeded:
+				// The ship's arrival is pending due to a temporary condition; it should be retried in the next tick.
+				case ArrivalAttemptResult.RetryPending:
+					return result;
+
+				// The destination is unavailable, so the route is terminated.
+				case ArrivalAttemptResult.DestinationUnavailable:
+					this.TerminateRoute(RouteTerminationReason.DestinationUnavailable);
+					return result;
+
+				// The reservation is invalid, so the route is terminated.
+				case ArrivalAttemptResult.InvalidReservation:
+					Debug.LogWarning("Arrival failed: invalid destination reservation.", this);
+					this.TerminateRoute(RouteTerminationReason.InvalidReservation);
+					return result;
+
+				// No arrival attempt has been made, which is unexpected in this context.
+				default:
+					throw new InvalidOperationException(
+						$"Unexpected arrival result: {result}.");
+			}
 		}
 
 		/// <summary>
-		/// Processes the ship's travel for a given simulation tick. Advances travel toward the current destination body,
-		/// updates orientation and path visualization, and marks arrival when within the destination orbital radius.
+		/// Advances authoritative travel toward the fixed destination snapshot and applies its pose for presentation.
 		/// </summary>
-		/// <remarks>Returns immediately when no destination body is set.</remarks>
+		/// <remarks>Reaching the radius changes the phase to awaiting insertion; it does not commit a slot.</remarks>
 		/// <param name="tickMinutes">The time step for this simulation tick, in minutes.</param>
 		internal void ProcessTravelTick(long tickMinutes)
 		{
-			if (this.travelState == null || this.destinationBody == null)
+			// If the ship is not currently traveling, no travel processing is needed.
+			if (this.routePhase != ShipRoutePhase.Travelling)
 				return;
+
+			// If the destination body or factory is missing, terminate the route as unavailable.
+			if (this.destinationBody == null || this.destinationFactory == null)
+			{
+				this.TerminateRoute(RouteTerminationReason.DestinationUnavailable);
+				return;
+			}
+
+			// If the destination reservation is no longer valid, terminate the route as an invalid reservation.
+			if (!this.destinationFactory.IsReservationValid(this.destinationReservation))
+			{
+				this.TerminateRoute(RouteTerminationReason.InvalidReservation);
+				return;
+			}
 
 			Vector3 previousPosition = this.travelState.Position;
 
 			// Advance the travel state based on the elapsed simulation time.
 			this.travelState.Advance(tickMinutes);
 
-			// Update the ship's position and orientation based on the new travel state, and check for arrival at the destination.
-			Vector3 direction = this.travelState.Position - previousPosition;
-			this.transform.position = this.travelState.Position;
+			// Update the ship's position to the new travel state position.
+			this.lastPosition = this.travelState.Position;
+			this.transform.position = this.lastPosition;
 
 			// Update the ship's facing direction to look toward the travel direction, applying the yaw offset.
+			Vector3 direction = this.lastPosition - previousPosition;
 			if (direction.sqrMagnitude > 0f)
 			{
 				this.transform.rotation =
 					Quaternion.LookRotation(direction) *
 					Quaternion.Euler(0f, this.travelFacingYawOffsetDegrees, 0f);
 			}
+
+			// Check if the ship has reached the arrival radius and update the route state accordingly.
+			if (this.travelState.HasReachedArrivalRadius)
+			{
+				this.routePhase = ShipRoutePhase.AwaitingOrbitalInsertion;
+			}
 		}
 
 		/// <summary>
-		/// Marks this ship as occupying a specific orbit slot.
+		/// Cancels the current travel route.
 		/// </summary>
-		/// <param name="slot">The orbital slot to occupy.</param>
-		internal void SetInOrbit(OrbitalOccupiedSlot slot) => this.occupiedSlot = slot;
+		public void CancelTravel() =>
+			this.TerminateRoute(RouteTerminationReason.Cancelled);
+
+		/// <summary>
+		/// Terminates the current route, preserves the latest travel position when needed, resets route-related state, and
+		/// releases destination resources.
+		/// </summary>
+		/// <remarks>Ownership fields are cleared before releasing external reservations. If termination is not due to
+		/// arrival, the current travel position is applied before state reset.</remarks>
+		/// <param name="reason">The reason for ending the active route.</param>
+		private void TerminateRoute(RouteTerminationReason reason)
+		{
+			// If the ship has no active route, there is nothing to terminate.
+			if (!this.HasActiveRoute)
+				return;
+
+			// If the route is being terminated for a reason other than arrival,
+			// preserve the last known position from the travel state.
+			if (reason != RouteTerminationReason.Arrived && this.travelState != null)
+			{
+				this.lastPosition = this.travelState.Position;
+				this.transform.position = this.lastPosition;
+			}
+
+			// Cache the factory and reservation before clearing ownership fields, so they can be released after state reset.
+			ShipFactory factory = this.destinationFactory;
+			OrbitalSlotReservation reservation = this.destinationReservation;
+
+			// Clear/reset fields before releasing external resources to avoid potential re-entrancy issues.
+			this.destinationFactory = null;
+			this.destinationReservation = OrbitalSlotReservation.None;
+			this.destinationBody = null;
+			this.travelState = null;
+			this.routePhase = ShipRoutePhase.Idle;
+
+			// Record the reason for route termination for external reference.
+			this.LastTerminationReason = reason;
+
+			// Release the reserved destination slot if it is still valid and the factory is available.
+			if (factory != null && reservation.IsValid)
+				factory.ReleaseReservation(reservation);
+
+			// Hide the pathfinder visualization when the route is terminated.
+			if (this.pathFinder != null)
+				this.pathFinder.HidePath();
+		}
+
+		/// <summary>
+		/// Records orbital ownership and completes an active route after successful placement and commitment.
+		/// </summary>
+		/// <param name="factory">The factory that owns the committed slot.</param>
+		/// <param name="body">The system body at which the ship is placed.</param>
+		/// <param name="slot">Orbital slot to assign as occupied.</param>
+		internal void SetInOrbit(ShipFactory factory, SystemBody body, OrbitalOccupiedSlot slot)
+		{
+			if (factory == null)
+				throw new ArgumentNullException(nameof(factory));
+			if (body == null)
+				throw new ArgumentNullException(nameof(body));
+			if (!factory.IsOccupiedSlotValid(slot))
+				throw new InvalidOperationException("The occupied slot is stale or belongs to a different factory registry.");
+
+			this.CurrentSystemBody = body;
+			this.occupiedSlot = slot;
+			this.occupiedFactory = factory;
+			this.lastPosition = this.transform.position;
+
+			// The destination reservation has become occupancy; do not release it during route cleanup.
+			this.destinationReservation = OrbitalSlotReservation.None;
+			this.TerminateRoute(RouteTerminationReason.Arrived);
+		}
+
+		/// <summary>Rejects arrival calls that would replace existing ownership or a different active reservation.</summary>
+		internal void ValidateReservedArrival(ShipFactory factory, OrbitalSlotReservation reservation)
+		{
+			if (this.occupiedSlot.IsValid)
+				throw new InvalidOperationException("An orbiting ship must depart before accepting another occupied slot.");
+
+			if (this.HasActiveRoute &&
+				(!this.IsAwaitingOrbitalInsertion || this.destinationFactory != factory ||
+				!this.destinationReservation.Equals(reservation)))
+			{
+				throw new InvalidOperationException("The arrival must match the ship's pending destination reservation.");
+			}
+		}
+
+		/// <summary>
+		/// Clears local ownership before destruction or rollback. The caller releases the registry slot.
+		/// </summary>
+		internal void ClearOrbitalOwnership()
+		{
+			this.occupiedFactory = null;
+			this.occupiedSlot = OrbitalOccupiedSlot.None;
+			this.CurrentSystemBody = null;
+		}
 	}
 }

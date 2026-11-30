@@ -1,12 +1,11 @@
 using NUnit.Framework;
-using SpaceRTS.Models;
+using SpaceRTS.Simulation.Enums;
 using System.Collections.Generic;
 
 namespace SpaceRTS.Simulation.Tests
 {
 	/// <summary>
-	/// Scaffold tests for tick-execute movement loop behavior.
-	/// Tests now target the shared production helper.
+	/// Tests movement, insertion eligibility, and route removal through the production helper.
 	/// </summary>
 	public class MovementExecuteScaffoldTests
 	{
@@ -17,99 +16,123 @@ namespace SpaceRTS.Simulation.Tests
 			{
 				new FakeTravelShip(),
 				null,
-				new FakeTravelShip()
+				new FakeTravelShip() { HasActiveRoute = false }
 			};
 
-			MovementExecuteCore.Execute(
-				ships,
-				10,
-				s => s == null,
-				s => s.HasArrived,
-				s => s.CompleteTravel(),
-				(s, minutes) => s.ProcessTravelTick(minutes));
-
-			Assert.AreEqual(2, ships.Count);
-			Assert.IsNotNull(ships[0]);
-			Assert.IsNotNull(ships[1]);
-		}
-
-		[Test]
-		public void Execute_ArrivedAndCompleted_IsRemoved()
-		{
-			FakeTravelShip arrived = new() { HasArrived = true, CompleteTravelResult = true };
-			List<FakeTravelShip> ships = new() { arrived };
-
-			MovementExecuteCore.Execute(
-				ships,
-				10,
-				s => s == null,
-				s => s.HasArrived,
-				s => s.CompleteTravel(),
-				(s, minutes) => s.ProcessTravelTick(minutes));
-
-			Assert.AreEqual(0, ships.Count);
-			Assert.AreEqual(1, arrived.CompleteTravelCalls);
-			Assert.AreEqual(0, arrived.ProcessTickCalls);
-		}
-
-		[Test]
-		public void Execute_ArrivedButNotCompleted_IsRetained()
-		{
-			FakeTravelShip arrived = new() { HasArrived = true, CompleteTravelResult = false };
-			List<FakeTravelShip> ships = new() { arrived };
-
-			MovementExecuteCore.Execute(
-				ships,
-				10,
-				s => s == null,
-				s => s.HasArrived,
-				s => s.CompleteTravel(),
-				(s, minutes) => s.ProcessTravelTick(minutes));
+			Execute(ships, 10);
 
 			Assert.AreEqual(1, ships.Count);
-			Assert.AreEqual(1, arrived.CompleteTravelCalls);
+			Assert.IsNotNull(ships[0]);
+		}
+
+		[Test]
+		public void Execute_InsertionSucceeded_IsRemoved()
+		{
+			FakeTravelShip arrived = new() { IsAwaitingInsertion = true, InsertionResult = ArrivalAttemptResult.Succeeded };
+			List<FakeTravelShip> ships = new() { arrived };
+
+			Execute(ships, 10);
+
+			Assert.AreEqual(0, ships.Count);
+			Assert.AreEqual(1, arrived.InsertionCalls);
 			Assert.AreEqual(0, arrived.ProcessTickCalls);
+		}
+
+		[Test]
+		public void Execute_PendingInsertion_IsRetainedAndRetriedOncePerTick()
+		{
+			FakeTravelShip arrived = new() { IsAwaitingInsertion = true };
+			List<FakeTravelShip> ships = new() { arrived };
+
+			Execute(ships, 10);
+
+			Assert.AreEqual(1, ships.Count);
+			Assert.AreEqual(1, arrived.InsertionCalls);
+			Assert.AreEqual(0, arrived.ProcessTickCalls);
+			Execute(ships, 10);
+			Assert.AreEqual(2, arrived.InsertionCalls);
 		}
 
 		[Test]
 		public void Execute_InTransit_ProcessesTickWithProvidedStep()
 		{
-			FakeTravelShip moving = new() { HasArrived = false };
+			FakeTravelShip moving = new();
 			List<FakeTravelShip> ships = new() { moving };
 
-			MovementExecuteCore.Execute(
-				ships,
-				5,
-				s => s == null,
-				s => s.HasArrived,
-				s => s.CompleteTravel(),
-				(s, minutes) => s.ProcessTravelTick(minutes));
+			Execute(ships, 5);
 
 			Assert.AreEqual(1, ships.Count);
-			Assert.AreEqual(0, moving.CompleteTravelCalls);
+			Assert.AreEqual(0, moving.InsertionCalls);
 			Assert.AreEqual(1, moving.ProcessTickCalls);
 			Assert.AreEqual(5, moving.LastTickStepMinutes, 0.00001);
 		}
 
+		[Test]
+		public void Execute_ReachesRadius_AttemptsInsertionInSameTick()
+		{
+			FakeTravelShip ship = new() { ReachesRadiusOnTick = true, InsertionResult = ArrivalAttemptResult.Succeeded };
+			List<FakeTravelShip> ships = new() { ship };
+			Execute(ships, 1);
+			Assert.AreEqual(1, ship.ProcessTickCalls);
+			Assert.AreEqual(1, ship.InsertionCalls);
+			Assert.AreEqual(0, ships.Count);
+		}
+
+		[TestCase(ArrivalAttemptResult.DestinationUnavailable)]
+		[TestCase(ArrivalAttemptResult.InvalidReservation)]
+		public void Execute_TerminalInsertionFailure_IsRemoved(ArrivalAttemptResult result)
+		{
+			FakeTravelShip ship = new() { IsAwaitingInsertion = true, InsertionResult = result };
+			List<FakeTravelShip> ships = new() { ship };
+			Execute(ships, 1);
+			Assert.AreEqual(1, ship.InsertionCalls);
+			Assert.AreEqual(0, ships.Count);
+		}
+
+		[Test]
+		public void Execute_RouteEndsDuringTravel_RemovesWithoutInsertion()
+		{
+			FakeTravelShip ship = new() { EndsRouteOnTick = true, ReachesRadiusOnTick = true };
+			List<FakeTravelShip> ships = new() { ship };
+			Execute(ships, 1);
+			Assert.AreEqual(1, ship.ProcessTickCalls);
+			Assert.AreEqual(0, ship.InsertionCalls);
+			Assert.AreEqual(0, ships.Count);
+		}
+
+		private static void Execute(List<FakeTravelShip> ships, long minutes) =>
+			MovementExecuteCore.Execute(ships, minutes,
+				s => s == null || !s.HasActiveRoute,
+				s => s.IsAwaitingInsertion,
+				s => s.AttemptInsertion(),
+				(s, tickMinutes) => s.ProcessTravelTick(tickMinutes));
+
 		private sealed class FakeTravelShip
 		{
-			public bool HasArrived { get; set; }
-			public bool CompleteTravelResult { get; set; }
+			public bool HasActiveRoute { get; set; } = true;
+			public bool IsAwaitingInsertion { get; set; }
+			public bool ReachesRadiusOnTick { get; set; }
+			public bool EndsRouteOnTick { get; set; }
+			public ArrivalAttemptResult InsertionResult { get; set; } = ArrivalAttemptResult.RetryPending;
 
-			public int CompleteTravelCalls { get; private set; }
+			public int InsertionCalls { get; private set; }
 			public int ProcessTickCalls { get; private set; }
 			public float LastTickStepMinutes { get; private set; }
 
-			public bool CompleteTravel()
+			public void AttemptInsertion()
 			{
-				this.CompleteTravelCalls++;
-				return this.CompleteTravelResult;
+				this.InsertionCalls++;
+				if (this.InsertionResult != ArrivalAttemptResult.RetryPending)
+					this.HasActiveRoute = false;
 			}
 
-			public void ProcessTravelTick(float minutes)
+			public void ProcessTravelTick(long minutes)
 			{
 				this.ProcessTickCalls++;
 				this.LastTickStepMinutes = minutes;
+				this.IsAwaitingInsertion = this.ReachesRadiusOnTick;
+				if (this.EndsRouteOnTick)
+					this.HasActiveRoute = false;
 			}
 		}
 	}
