@@ -1,0 +1,10 @@
+{
+	"name": "SpaceRTS.Runtime",
+	"rootNamespace": "SpaceRTS",
+	"references": [
+		"QuickOutline",
+		"Unity.TextMeshPro",
+		"UnityEngine.UI"
+	],
+	"autoReferenced": true
+}

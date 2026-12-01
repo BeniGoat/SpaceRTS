@@ -3,8 +3,15 @@ using System.Reflection;
 using NUnit.Framework;
 using SpaceRTS.Models;
 
-namespace SpaceRTS.Simulation.Tests
+namespace SpaceRTS.Tests.Simulation
 {
+	/// <summary>
+	/// Contains unit tests for OrbitalSlotRegistry handle integrity and lifecycle rules, including default and stale
+	/// handle invalidation, registry ownership checks, reservation-to-occupancy transitions, idempotent release behavior,
+	/// and overflow safety.
+	/// </summary>
+	/// <remarks>These tests verify that slot operations are token- and registry-scoped, counts remain consistent
+	/// across valid and invalid operations, and failures do not mutate slot state.</remarks>
 	public class OrbitalSlotRegistryTests
 	{
 		[Test]

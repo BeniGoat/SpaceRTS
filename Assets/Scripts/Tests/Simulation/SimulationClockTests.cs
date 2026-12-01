@@ -2,8 +2,9 @@ using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using SpaceRTS.Managers.Enums;
+using SpaceRTS.Simulation;
 
-namespace SpaceRTS.Simulation.Tests
+namespace SpaceRTS.Tests.Simulation
 {
 	/// <summary>
 	/// Provides unit tests for simulation clock progression, speed handling, tick processing limits,

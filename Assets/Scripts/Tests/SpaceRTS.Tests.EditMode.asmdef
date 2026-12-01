@@ -1,0 +1,14 @@
+{
+	"name": "SpaceRTS.Tests.EditMode",
+	"rootNamespace": "SpaceRTS.Tests",
+	"references": [
+		"SpaceRTS.Runtime"
+	],
+	"includePlatforms": [
+		"Editor"
+	],
+	"optionalUnityReferences": [
+		"TestAssemblies"
+	],
+	"autoReferenced": false
+}

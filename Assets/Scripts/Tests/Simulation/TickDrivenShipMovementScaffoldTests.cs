@@ -1,10 +1,11 @@
 using System;
 using NUnit.Framework;
 using SpaceRTS.Managers.Enums;
+using SpaceRTS.Simulation;
 using SpaceRTS.Simulation.State;
 using UnityEngine;
 
-namespace SpaceRTS.Simulation.Tests
+namespace SpaceRTS.Tests.Simulation
 {
 	/// <summary>
 	/// Tests clock-driven travel progression using production simulation classes.

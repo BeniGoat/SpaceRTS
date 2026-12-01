@@ -1,9 +1,10 @@
 ﻿using NUnit.Framework;
 using SpaceRTS.Managers.Enums;
+using SpaceRTS.Simulation;
 using SpaceRTS.Simulation.State;
 using UnityEngine;
 
-namespace SpaceRTS.Simulation.Tests
+namespace SpaceRTS.Tests.Simulation
 {
 	/// <summary>
 	/// Provides integration tests for orbital body simulation execution order and hierarchical position updates.

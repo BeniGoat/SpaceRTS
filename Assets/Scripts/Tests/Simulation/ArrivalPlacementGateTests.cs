@@ -1,8 +1,9 @@
 using System;
 using NUnit.Framework;
 using SpaceRTS.Models;
+using SpaceRTS.Simulation;
 
-namespace SpaceRTS.Simulation.Tests
+namespace SpaceRTS.Tests.Simulation
 {
 	public class ArrivalPlacementGateTests
 	{

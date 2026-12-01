@@ -1,8 +1,9 @@
 using NUnit.Framework;
+using SpaceRTS.Simulation;
 using SpaceRTS.Simulation.Enums;
 using System.Collections.Generic;
 
-namespace SpaceRTS.Simulation.Tests
+namespace SpaceRTS.Tests.Simulation
 {
 	/// <summary>
 	/// Tests movement, insertion eligibility, and route removal through the production helper.

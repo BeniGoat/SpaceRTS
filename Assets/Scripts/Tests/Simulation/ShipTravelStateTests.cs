@@ -2,7 +2,7 @@ using SpaceRTS.Simulation.State;
 using NUnit.Framework;
 using UnityEngine;
 
-namespace SpaceRTS.Simulation.Tests
+namespace SpaceRTS.Tests.Simulation
 {
 	/// <summary>
 	/// Provides unit tests for `ShipTravelState` advancement, movement distance, arrival detection, and deterministic

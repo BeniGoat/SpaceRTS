@@ -4,13 +4,20 @@ using SpaceRTS.Factories;
 using SpaceRTS.Models;
 using SpaceRTS.Models.Components;
 using SpaceRTS.Models.Interfaces;
+using SpaceRTS.Simulation;
 using SpaceRTS.Simulation.Enums;
 using SpaceRTS.Simulation.State;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace SpaceRTS.Simulation.Tests
+namespace SpaceRTS.Tests.Simulation
 {
+	/// <summary>
+	/// Verifies ship orbital ownership behavior across reservation, arrival commitment, spawning, route termination, and
+	/// destruction cleanup.
+	/// </summary>
+	/// <remarks>Covers success and failure paths to ensure slot registry state, ownership assignment, and route
+	/// state remain consistent when arrivals retry, fail, or are cancelled.</remarks>
 	public class ShipOrbitalOwnershipTests
 	{
 		private GameObject factoryObject;
