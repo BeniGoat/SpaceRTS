@@ -86,6 +86,74 @@ namespace SpaceRTS.Tests.Simulation
 		}
 
 		[Test]
+		public void Arrival_ExceptionRegressionCoverage_InsertionPoint()
+		{
+			Assert.Pass("Insertion point for arrival exception regression coverage.");
+		}
+
+		/// <summary>Verifies post-commit failures restore ownership, pose, and capacity before retry or cancellation.</summary>
+		/// <param name="retry">Whether to retry successfully rather than cancel after rollback.</param>
+		[TestCase(true)]
+		[TestCase(false)]
+		public void Arrival_PostCommitExceptionRestoresReservationAndCapacity(bool retry)
+		{
+			SetField(this.factory, "arrivalGate", new ArrivalPlacementGate(4, 1));
+			Assert.IsTrue(this.registry.TryOccupyNext(out OrbitalOccupiedSlot otherOccupancy));
+			Assert.IsTrue(this.registry.TryReserve(out OrbitalSlotReservation otherReservation));
+			OrbitalSlotReservation reservation = this.PrepareArrival();
+			ShipTravelState travel = GetField<ShipTravelState>(this.ship, "travelState");
+			Vector3 position = this.ship.transform.localPosition;
+			Quaternion rotation = this.ship.transform.localRotation;
+			Vector3 scale = this.ship.transform.localScale;
+			Transform parent = this.ship.transform.parent;
+			ShipPathFinder pathFinder = this.shipObject.GetComponent<ShipPathFinder>();
+			SetField(pathFinder, "pathLine", null);
+			try
+			{
+				Assert.Throws<global::System.NullReferenceException>(() =>
+					this.factory.CommitReservedArrival(this.ship, reservation, 1));
+				Assert.IsTrue(this.registry.IsValidReservation(reservation));
+				Assert.IsTrue(this.registry.IsValidReservation(otherReservation));
+				Assert.IsTrue(this.registry.IsValidOccupiedSlot(otherOccupancy));
+				Assert.AreEqual(2, this.registry.ReservedCount);
+				Assert.AreEqual(1, this.registry.OccupiedCount);
+				Assert.IsTrue(this.ship.IsAwaitingOrbitalInsertion);
+				Assert.AreSame(travel, GetField<ShipTravelState>(this.ship, "travelState"));
+				Assert.AreEqual(reservation, GetField<OrbitalSlotReservation>(this.ship, "destinationReservation"));
+				Assert.IsNull(this.ship.CurrentSystemBody);
+				Assert.IsNull(GetField<ShipFactory>(this.ship, "occupiedFactory"));
+				Assert.IsFalse(GetField<OrbitalOccupiedSlot>(this.ship, "occupiedSlot").IsValid);
+				Assert.AreEqual(RouteTerminationReason.None, this.ship.LastTerminationReason);
+				Assert.AreSame(parent, this.ship.transform.parent);
+				Assert.AreEqual(position, this.ship.transform.localPosition);
+				Assert.AreEqual(rotation, this.ship.transform.localRotation);
+				Assert.AreEqual(scale, this.ship.transform.localScale);
+			}
+			finally
+			{
+				SetField(pathFinder, "pathLine", this.shipObject.GetComponent<LineRenderer>());
+			}
+
+			ArrivalPlacementGate gate = GetField<ArrivalPlacementGate>(this.factory, "arrivalGate");
+			Assert.IsFalse(gate.IsBlocked(reservation.SlotIndex, 1));
+			if (retry)
+			{
+				Assert.AreEqual(ArrivalAttemptResult.Succeeded, this.ship.AttemptOrbitalInsertion(1));
+				this.AssertOwnership(this.ship);
+				Assert.IsTrue(gate.IsBlocked(otherReservation.SlotIndex, 1));
+				Assert.AreEqual(2, this.registry.OccupiedCount);
+			}
+			else
+			{
+				this.ship.CancelTravel();
+				Assert.AreEqual(RouteTerminationReason.Cancelled, this.ship.LastTerminationReason);
+				Assert.IsFalse(this.registry.IsValidReservation(reservation));
+				Assert.AreEqual(1, this.registry.OccupiedCount);
+			}
+			Assert.AreEqual(1, this.registry.ReservedCount);
+		}
+
+		[Test]
 		public void Spawn_InstantiationExceptionReleasesOnlyAllocatedSlot()
 		{
 			Assert.IsTrue(this.registry.TryOccupyNext(out _));

@@ -81,6 +81,14 @@ namespace SpaceRTS.Simulation
 			this.successfulArrivals++;
 		}
 
+		/// <summary>Refunds capacity recorded by a failed arrival in the current tick.</summary>
+		/// <param name="tickSequence">The tick in which the failed arrival consumed capacity.</param>
+		internal void RefundSuccessfulArrival(ulong tickSequence)
+		{
+			if (this.maxArrivalsPerTick > 0 && this.tickSequence == tickSequence && this.successfulArrivals > 0)
+				this.successfulArrivals--;
+		}
+
 		/// <summary>
 		/// Advances the tick state to the specified sequence and resets per-tick arrival tracking when the sequence changes.
 		/// </summary>

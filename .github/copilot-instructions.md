@@ -2,8 +2,10 @@
 
 ## Coding Guidelines
 - All new methods should be documented with XML doc comments, including a summary and any relevant parameter or return value descriptions.
+- Summaries should be concise and written in the present tense, describing what the method does. The opening and closing tags should be on separate lines.
 - Methods should be kept small and focused; if a method exceeds 20 lines, consider refactoring it into smaller helper methods.
 - Methods should, if possible, exit early to reduce nesting and improve readability.
+- Conditional blocks should have a comment describing the purpose of the condition, especially if it is not immediately obvious. Followed by a brief comment on the action taken within the block.
 
 ## Project Guidelines
 - User prefers zoom strategy code to live inside zoom strategy classes and not in CameraManager.

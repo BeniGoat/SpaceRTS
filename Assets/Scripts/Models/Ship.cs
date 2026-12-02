@@ -91,6 +91,16 @@ namespace SpaceRTS.Models
 		public bool HasActiveRoute => this.routePhase != ShipRoutePhase.Idle;
 
 		/// <summary>
+		/// Gets route progress, or null when no route is active.
+		/// </summary>
+		public float? TravelProgress => this.travelState?.Progress;
+
+		/// <summary>
+		/// Gets estimated simulation minutes to the current target center, excluding orbital insertion delays.
+		/// </summary>
+		public double? EstimatedTravelMinutes => this.travelState?.EstimatedRemainingMinutes;
+
+		/// <summary>
 		/// Gets the historical outcome of the most recent route. It remains unchanged while a new route runs.
 		/// </summary>
 		/// <remarks>This is not ship-lifetime status; destroying an idle ship does not end another route.</remarks>
@@ -329,7 +339,8 @@ namespace SpaceRTS.Models
 		/// <remarks>Ownership fields are cleared before releasing external reservations. If termination is not due to
 		/// arrival, the current travel position is applied before state reset.</remarks>
 		/// <param name="reason">The reason for ending the active route.</param>
-		private void TerminateRoute(RouteTerminationReason reason)
+		/// <param name="hidePath">Whether to hide the path, unless already hidden before ownership assignment.</param>
+		private void TerminateRoute(RouteTerminationReason reason, bool hidePath = true)
 		{
 			// If the ship has no active route, there is nothing to terminate.
 			if (!this.HasActiveRoute)
@@ -362,7 +373,7 @@ namespace SpaceRTS.Models
 				factory.ReleaseReservation(reservation);
 
 			// Hide the pathfinder visualization when the route is terminated.
-			if (this.pathFinder != null)
+			if (hidePath && this.pathFinder != null)
 				this.pathFinder.HidePath();
 		}
 
@@ -381,14 +392,19 @@ namespace SpaceRTS.Models
 			if (!factory.IsOccupiedSlotValid(slot))
 				throw new InvalidOperationException("The occupied slot is stale or belongs to a different factory registry.");
 
+			// Complete fallible presentation work before changing ownership or consuming the route.
+			Vector3 placedPosition = this.transform.position;
+			if (this.HasActiveRoute && this.pathFinder != null)
+				this.pathFinder.HidePath();
+
 			this.CurrentSystemBody = body;
 			this.occupiedSlot = slot;
 			this.occupiedFactory = factory;
-			this.lastPosition = this.transform.position;
+			this.lastPosition = placedPosition;
 
 			// The destination reservation has become occupancy; do not release it during route cleanup.
 			this.destinationReservation = OrbitalSlotReservation.None;
-			this.TerminateRoute(RouteTerminationReason.Arrived);
+			this.TerminateRoute(RouteTerminationReason.Arrived, hidePath: false);
 		}
 
 		/// <summary>Rejects arrival calls that would replace existing ownership or a different active reservation.</summary>

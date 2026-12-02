@@ -136,6 +136,28 @@ namespace SpaceRTS.Models
 		}
 
 		/// <summary>
+		/// Restores the original reservation when an arrival fails after registry commitment.
+		/// </summary>
+		/// <param name="occupiedSlot">The occupancy created by the failed transaction.</param>
+		/// <param name="reservation">The original reservation to restore.</param>
+		/// <returns>True if the exact ownership generation was restored; otherwise, false.</returns>
+		internal bool RestoreReservation(OrbitalOccupiedSlot occupiedSlot, OrbitalSlotReservation reservation)
+		{
+			// Validate the occupied slot and reservation before restoring it
+			if (!this.IsValidOccupiedSlot(occupiedSlot) ||
+				!ReferenceEquals(reservation.Registry, this) ||
+				reservation.SlotIndex != occupiedSlot.SlotIndex || 
+				reservation.Token != occupiedSlot.Token)
+				return false;
+
+			// Restore the reservation and mark the slot as reserved
+			this.slots[occupiedSlot.SlotIndex] = SlotState.Reserved;
+			this.OccupiedCount--;
+			this.ReservedCount++;
+			return true;
+		}
+
+		/// <summary>
 		/// Attempts to reserve and commit the next available orbital slot in a single operation.
 		/// </summary>
 		/// <param name="occupiedSlot">When this method returns <see langword="true"/>, contains the occupied slot created from the reservation;

@@ -181,6 +181,8 @@ namespace SpaceRTS.Factories
 				out Quaternion previousRotation);
 			Vector3 previousScale = shipTransform.localScale;
 			bool isCommitted = false;
+			bool capacityRecorded = false;
+			OrbitalOccupiedSlot occupiedSlot = OrbitalOccupiedSlot.None;
 
 			try
 			{
@@ -198,25 +200,34 @@ namespace SpaceRTS.Factories
 				}
 
 				// Attempt to commit the reservation and mark the slot as occupied
-				if (!this.slotRegistry.TryCommitReservation(reservation, out OrbitalOccupiedSlot occupiedSlot))				
+				if (!this.slotRegistry.TryCommitReservation(reservation, out occupiedSlot))
 					return ArrivalAttemptResult.InvalidReservation;				
 
 				// Update the ship's state to reflect the successful arrival and placement
 				this.arrivalGate.RecordSuccessfulArrival(tickSequence);
+				capacityRecorded = true;
 				ship.SetInOrbit(this, this.sourceBody, occupiedSlot);
 				isCommitted = true;
 				return ArrivalAttemptResult.Succeeded;
 			}
 			finally
 			{
-				// If the commit failed and the ship's transform was modified, revert it to its previous state
-				if (!isCommitted && shipTransform != null)
+				// If the commit failed, restore the reservation and refund any recorded capacity
+				if (!isCommitted)
 				{
-					shipTransform.SetParent(previousParent, worldPositionStays: false);
-					shipTransform.SetLocalPositionAndRotation(
-						previousPosition, previousRotation);
-					shipTransform.localScale = previousScale;
-				}
+					if (capacityRecorded)
+						this.arrivalGate.RefundSuccessfulArrival(tickSequence);
+					this.slotRegistry.RestoreReservation(occupiedSlot, reservation);
+
+					// If the ship's transform was modified, revert it to its previous state
+					if (shipTransform != null)
+					{
+						shipTransform.SetParent(previousParent, worldPositionStays: false);
+						shipTransform.SetLocalPositionAndRotation(
+							previousPosition, previousRotation);
+						shipTransform.localScale = previousScale;
+					}
+				}				
 			}
 		}
 

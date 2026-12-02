@@ -19,6 +19,25 @@ Current behavior mixes frame-driven updates (`Time.deltaTime`) with clock-driven
 - Represent travel as simulation state (origin, destination, progress, speed, ETA).
 - Apply transform updates from simulation state (render interpolation allowed).
 
+#### Travel progress and ETA
+- Each route retains its authoritative origin and accumulates actual distance
+  travelled. Retargeting creates a new route and resets this measurement.
+- Progress is `travelled / (travelled + remaining)`, where remaining distance
+  stops at the current target's arrival radius. Moving targets can reduce progress.
+- Arrival eligibility reports 100% and zero remaining travel duration, not
+  guaranteed orbital occupancy. A target moving away reopens travel normally.
+- Estimated duration is `remaining / unitsPerSimulationMinute`; zero speed
+  outside the arrival radius has no estimate. Target motion and insertion delays
+  are deliberately excluded; this is not an interception prediction.
+- The selected-ship HUD displays a progress bar, percentage, estimated simulation
+  duration, and estimated simulation arrival timestamp. Both duration and date
+  use minutes rounded up. Pause freezes simulation state; speed changes do not
+  rescale simulation-duration estimates into real seconds.
+- A compact panel is generated at runtime by the existing MainGame Canvas.
+  Non-ship and cleared selections hide it; idle ships show no route estimates;
+  pending insertion shows an unknown insertion time. Out-of-range timestamps
+  and unavailable estimates display Unavailable rather than throwing.
+
 ### 2) Deterministic travel integration
 - Advance authoritative travel state using simulation tick minutes only.
 - Store ship speed in world units per simulation minute.

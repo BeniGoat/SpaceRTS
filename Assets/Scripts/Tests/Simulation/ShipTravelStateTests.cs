@@ -125,6 +125,60 @@ namespace SpaceRTS.Tests.Simulation
 		}
 
 		/// <summary>
+		/// Measures actual travel, normalized progress, and remaining simulation duration.
+		/// </summary>
+		[Test]
+		public void Metrics_AdvanceAndCompleteAtRadius()
+		{
+			ShipTravelState state = CreateState();
+			Assert.AreEqual(0f, state.Progress);
+			Assert.AreEqual(4.5d, state.EstimatedRemainingMinutes.Value);
+			state.Advance(3);
+			Assert.AreEqual(Vector3.zero, state.OriginPosition);
+			Assert.AreEqual(6d, state.TravelledDistance);
+			Assert.AreEqual(2f / 3f, state.Progress, 0.00001f);
+			Assert.AreEqual(1.5d, state.EstimatedRemainingMinutes.Value);
+			state.Advance(100);
+			state.Advance(1);
+			Assert.AreEqual(9d, state.TravelledDistance);
+			Assert.AreEqual(1f, state.Progress);
+			Assert.AreEqual(0d, state.EstimatedRemainingMinutes.Value);
+		}
+
+		/// <summary>
+		/// Recalculates estimates when a target moves away without resetting accumulated travel.
+		/// </summary>
+		[Test]
+		public void Metrics_MovingTargetCanReduceProgress()
+		{
+			ShipTravelState state = CreateState();
+			state.Advance(100);
+			state.UpdateDestination(Vector3.right * 20f);
+			Assert.AreEqual(9d, state.TravelledDistance);
+			Assert.AreEqual(9f / 19f, state.Progress, 0.00001f);
+			Assert.AreEqual(5d, state.EstimatedRemainingMinutes.Value);
+			ShipTravelState replacement = new(state.Position, Vector3.right * 30f, 2f, 1f);
+			Assert.AreEqual(state.Position, replacement.OriginPosition);
+			Assert.AreEqual(0d, replacement.TravelledDistance);
+			Assert.AreEqual(0f, replacement.Progress);
+		}
+
+		/// <summary>
+		/// Distinguishes unavailable stationary ETA from zero-duration arrival eligibility.
+		/// </summary>
+		[Test]
+		public void Metrics_ZeroSpeedHasNoEtaUnlessWithinRadius()
+		{
+			ShipTravelState state = new(Vector3.zero, Vector3.right * 10f, 0f, 1f);
+			state.Advance(10);
+			Assert.IsNull(state.EstimatedRemainingMinutes);
+			Assert.AreEqual(0d, state.TravelledDistance);
+			state.UpdateDestination(Vector3.zero);
+			Assert.AreEqual(1f, state.Progress);
+			Assert.AreEqual(0d, state.EstimatedRemainingMinutes.Value);
+		}
+
+		/// <summary>
 		/// Creates a ship travel state from the world origin to (10, 0, 0) with a speed of 2 simulation units per minute and
 		/// an arrival radius of 1 unit.
 		/// </summary>
