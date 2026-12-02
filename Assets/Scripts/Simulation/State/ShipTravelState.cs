@@ -4,7 +4,7 @@ using UnityEngine;
 namespace SpaceRTS.Simulation.State
 {
 	/// <summary>
-	/// Authoritative movement data for a fixed-destination travel leg, independent of route lifecycle and slot ownership.
+	/// Authoritative movement data for a travel leg, independent of route lifecycle and slot ownership.
 	/// </summary>
 	/// <remarks>Reaching the arrival radius permits orbital insertion; it does not establish occupancy.</remarks>
 	public sealed class ShipTravelState : StateBase
@@ -15,9 +15,9 @@ namespace SpaceRTS.Simulation.State
 		public Vector3 Position { get; private set; }
 
 		/// <summary>
-		/// Gets the fixed destination snapshot; moving-target tracking is not implemented here.
+		/// Gets the latest authoritative destination center supplied by the movement system.
 		/// </summary>
-		public Vector3 DestinationPosition { get; }
+		public Vector3 DestinationPosition { get; private set; }
 
 		/// <summary>
 		/// Gets the movement speed expressed in units per simulation minute.
@@ -67,6 +67,20 @@ namespace SpaceRTS.Simulation.State
 			this.SpeedUnitsPerSimulationMinute = speedUnitsPerSimulationMinute;
 			this.ArrivalRadius = arrivalRadius;
 			// Check if the ship is already within the arrival radius at initialization.
+			this.HasReachedArrivalRadius = this.RemainingDistance <= 0f;
+		}
+
+		/// <summary>
+		/// Refreshes the destination and reevaluates insertion eligibility without advancing time.
+		/// </summary>
+		public void UpdateDestination(Vector3 destinationPosition)
+		{
+			if (!IsFinite(destinationPosition))
+				throw new ArgumentException("Destination must be finite.", nameof(destinationPosition));
+			if (this.DestinationPosition.Equals(destinationPosition))
+				return;
+
+			this.DestinationPosition = destinationPosition;
 			this.HasReachedArrivalRadius = this.RemainingDistance <= 0f;
 		}
 

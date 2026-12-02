@@ -36,7 +36,7 @@ namespace SpaceRTS.Tests.Simulation
 
 			Assert.AreEqual(0, ships.Count);
 			Assert.AreEqual(1, arrived.InsertionCalls);
-			Assert.AreEqual(0, arrived.ProcessTickCalls);
+			Assert.AreEqual(1, arrived.ProcessTickCalls);
 		}
 
 		[Test]
@@ -49,9 +49,10 @@ namespace SpaceRTS.Tests.Simulation
 
 			Assert.AreEqual(1, ships.Count);
 			Assert.AreEqual(1, arrived.InsertionCalls);
-			Assert.AreEqual(0, arrived.ProcessTickCalls);
+			Assert.AreEqual(1, arrived.ProcessTickCalls);
 			Execute(ships, 10);
 			Assert.AreEqual(2, arrived.InsertionCalls);
+			Assert.AreEqual(2, arrived.ProcessTickCalls);
 		}
 
 		[Test]
@@ -101,6 +102,18 @@ namespace SpaceRTS.Tests.Simulation
 			Assert.AreEqual(0, ships.Count);
 		}
 
+		[Test]
+		public void Execute_PendingTargetMovesAway_ResumesWithoutAttemptingInsertion()
+		{
+			FakeTravelShip ship = new() { IsAwaitingInsertion = true, TargetMovesAway = true };
+			List<FakeTravelShip> ships = new() { ship };
+			Execute(ships, 1);
+			Assert.AreEqual(1, ship.ProcessTickCalls);
+			Assert.AreEqual(0, ship.InsertionCalls);
+			Assert.IsFalse(ship.IsAwaitingInsertion);
+			Assert.AreEqual(1, ships.Count);
+		}
+
 		private static void Execute(List<FakeTravelShip> ships, long minutes) =>
 			MovementExecuteCore.Execute(ships, minutes,
 				s => s == null || !s.HasActiveRoute,
@@ -114,6 +127,7 @@ namespace SpaceRTS.Tests.Simulation
 			public bool IsAwaitingInsertion { get; set; }
 			public bool ReachesRadiusOnTick { get; set; }
 			public bool EndsRouteOnTick { get; set; }
+			public bool TargetMovesAway { get; set; }
 			public ArrivalAttemptResult InsertionResult { get; set; } = ArrivalAttemptResult.RetryPending;
 
 			public int InsertionCalls { get; private set; }
@@ -131,7 +145,7 @@ namespace SpaceRTS.Tests.Simulation
 			{
 				this.ProcessTickCalls++;
 				this.LastTickStepMinutes = minutes;
-				this.IsAwaitingInsertion = this.ReachesRadiusOnTick;
+				this.IsAwaitingInsertion = !this.TargetMovesAway && (this.IsAwaitingInsertion || this.ReachesRadiusOnTick);
 				if (this.EndsRouteOnTick)
 					this.HasActiveRoute = false;
 			}

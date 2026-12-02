@@ -202,9 +202,9 @@ namespace SpaceRTS.Factories
 					return ArrivalAttemptResult.InvalidReservation;				
 
 				// Update the ship's state to reflect the successful arrival and placement
-				isCommitted = true;
 				this.arrivalGate.RecordSuccessfulArrival(tickSequence);
 				ship.SetInOrbit(this, this.sourceBody, occupiedSlot);
+				isCommitted = true;
 				return ArrivalAttemptResult.Succeeded;
 			}
 			finally

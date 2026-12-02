@@ -21,7 +21,7 @@ namespace SpaceRTS.Simulation
 		/// <param name="isMissingOrInactiveRoute">Determines whether a ship reference is considered missing or has an inactive route and should be removed from the active list.</param>
 		/// <param name="isAwaitingOrbitalInsertion">Determines whether travel has stopped at the radius and insertion is eligible.</param>
 		/// <param name="attemptOrbitalInsertion">Processes insertion, which may succeed, remain pending, or terminate the route.</param>
-		/// <param name="processTravelTick">Advances travel for ships not yet awaiting insertion.</param>
+		/// <param name="processTravelTick">Refreshes moving destinations and advances every active route before insertion.</param>
 		internal static void Execute<TShip>(
 			List<TShip> activeShips,
 			long tickMinutes,
@@ -42,8 +42,7 @@ namespace SpaceRTS.Simulation
 					continue;
 				}
 
-				if (!isAwaitingOrbitalInsertion(ship))
-					processTravelTick(ship, tickMinutes);
+				processTravelTick(ship, tickMinutes);
 
 				if (isMissingOrInactiveRoute(ship))
 				{

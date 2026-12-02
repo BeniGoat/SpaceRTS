@@ -74,6 +74,12 @@ namespace SpaceRTS.Models
 		/// </summary>
 		public OrbitalBodyState OrbitalState => this.orbitalState;
 
+		/// <summary>
+		/// Gets the simulation-owned center, independently of visual position and rotation.
+		/// </summary>
+		public Vector3 SimulationPosition => this.orbitalState?.Position ??
+			throw new InvalidOperationException("Initialize orbital state before reading the simulation position.");
+
 		private void Awake()
         {
             this.selectableComponent = this.GetComponent<SelectableComponent>();

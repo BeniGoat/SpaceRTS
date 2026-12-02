@@ -65,6 +65,65 @@ namespace SpaceRTS.Tests.Simulation
 			}
 		}
 
+		[Test]
+		public void UpdateDestination_UnchangedCenterPreservesCompletedArrival()
+		{
+			ShipTravelState state = new(Vector3.zero, new Vector3(3.1f, 0.7f, -2.3f), 1f, 0.02f);
+			state.Advance(100);
+			Vector3 position = state.Position;
+			state.UpdateDestination(state.DestinationPosition);
+			state.Advance(1);
+			Assert.IsTrue(state.HasReachedArrivalRadius);
+			Assert.AreEqual(position, state.Position);
+		}
+
+		[Test]
+		public void UpdateDestination_MovingAwayReopensTravelWithoutResettingPosition()
+		{
+			ShipTravelState state = CreateState();
+			state.Advance(100);
+			state.UpdateDestination(new Vector3(20f, 0f, 0f));
+			Assert.AreEqual(new Vector3(9f, 0f, 0f), state.Position);
+			Assert.IsFalse(state.HasReachedArrivalRadius);
+			state.Advance(1);
+			Assert.AreEqual(new Vector3(11f, 0f, 0f), state.Position);
+		}
+
+		[Test]
+		public void UpdateDestination_MovingWithinRadiusMakesInsertionEligibleWithoutMovement()
+		{
+			ShipTravelState state = CreateState();
+			state.UpdateDestination(Vector3.right * 0.5f);
+			Assert.IsTrue(state.HasReachedArrivalRadius);
+			Assert.AreEqual(Vector3.zero, state.Position);
+		}
+
+		[Test]
+		public void UpdateDestination_InvalidPositionLeavesStateUnchanged()
+		{
+			ShipTravelState state = CreateState();
+			Assert.Throws<System.ArgumentException>(() => state.UpdateDestination(new Vector3(float.NaN, 0f, 0f)));
+			Assert.AreEqual(new Vector3(10f, 0f, 0f), state.DestinationPosition);
+			Assert.IsFalse(state.HasReachedArrivalRadius);
+		}
+
+		[Test]
+		public void MovingDestination_IdenticalTicksProduceIdenticalPursuit()
+		{
+			ShipTravelState first = CreateState();
+			ShipTravelState second = CreateState();
+			OrbitalBodyState target = new(new OrbitalBodyState(Vector3.zero), 10f, 0d, 3d, 0);
+			for (int minute = 1; minute <= 60; minute++)
+			{
+				first.UpdateDestination(target.PositionAt(minute));
+				second.UpdateDestination(target.PositionAt(minute));
+				first.Advance(1);
+				second.Advance(1);
+				Assert.AreEqual(first.Position, second.Position);
+				Assert.AreEqual(first.HasReachedArrivalRadius, second.HasReachedArrivalRadius);
+			}
+		}
+
 		/// <summary>
 		/// Creates a ship travel state from the world origin to (10, 0, 0) with a speed of 2 simulation units per minute and
 		/// an arrival radius of 1 unit.

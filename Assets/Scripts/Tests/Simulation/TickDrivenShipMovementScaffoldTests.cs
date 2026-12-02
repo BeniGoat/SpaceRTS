@@ -206,6 +206,43 @@ namespace SpaceRTS.Tests.Simulation
 			Assert.AreEqual(5f / 60f, state.Position.x, 0.00001f);
 		}
 
+		[Test]
+		public void MovingTarget_FrameBatchesAndPausePreserveAuthoritativeJourney()
+		{
+			SimulationClock firstClock = CreateClock();
+			SimulationClock secondClock = CreateClock();
+			ShipTravelState first = CreateTravelState();
+			ShipTravelState second = CreateTravelState();
+			OrbitalBodyState target = new(new OrbitalBodyState(Vector3.zero), 100f, 0d, 0.1d, 0);
+			firstClock.ApplySpeedRequest(GameSpeed.x1);
+			secondClock.ApplySpeedRequest(GameSpeed.x1);
+
+			void AdvanceMoving(SimulationClock clock, ShipTravelState state, double seconds)
+			{
+				clock.AdvanceRealSeconds(seconds, tick =>
+				{
+					state.UpdateDestination(target.PositionAt(tick.Calendar.ElapsedMinutes));
+					state.Advance(tick.TickMinutes);
+				});
+			}
+
+			AdvanceMoving(firstClock, first, 1d);
+			AdvanceMoving(secondClock, second, 0.125d);
+			AdvanceMoving(secondClock, second, 0.375d);
+			AdvanceMoving(secondClock, second, 0.5d);
+			Assert.AreEqual(first.Position, second.Position);
+			Assert.AreEqual(first.DestinationPosition, second.DestinationPosition);
+			Assert.AreEqual(60UL, firstClock.TickSequence);
+
+			firstClock.ApplySpeedRequest(GameSpeed.Paused);
+			Vector3 pausedPosition = first.Position;
+			Vector3 pausedDestination = first.DestinationPosition;
+			AdvanceMoving(firstClock, first, 10d);
+			Assert.AreEqual(pausedPosition, first.Position);
+			Assert.AreEqual(pausedDestination, first.DestinationPosition);
+			Assert.AreEqual(60UL, firstClock.TickSequence);
+		}
+
 		private static SimulationClock CreateClock(
 			int maxTicksPerAdvance = 1_000)
 		{

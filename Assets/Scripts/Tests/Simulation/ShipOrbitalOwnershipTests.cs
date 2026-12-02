@@ -38,6 +38,7 @@ namespace SpaceRTS.Tests.Simulation
 			bodyObject.SetActive(false);
 			bodyObject.transform.SetParent(this.factoryObject.transform, false);
 			this.body = bodyObject.AddComponent<SystemBody>();
+			this.body.InitialiseOrbitalState(new OrbitalBodyState(Vector3.zero));
 
 			ShipOrbitController controller = this.factoryObject.GetComponent<ShipOrbitController>();
 			controller.Initialise(this.body);
@@ -334,6 +335,123 @@ namespace SpaceRTS.Tests.Simulation
 			Assert.AreEqual(0, this.registry.OccupiedCount);
 		}
 
+		[Test]
+		public void Departure_UsesBodyCenterAndIgnoresVisualSlotAndTargetTransforms()
+		{
+			GameObject destination = CreateDestination(out SystemBody target, out _, out _);
+			try
+			{
+				OrbitalSlotReservation reservation = this.PrepareArrival();
+				Assert.AreEqual(ArrivalAttemptResult.Succeeded,
+					this.factory.CommitReservedArrival(this.ship, reservation, 1));
+				this.body.transform.SetPositionAndRotation(Vector3.one * 100f, Quaternion.Euler(40f, 60f, 80f));
+				this.ship.transform.position = Vector3.one * 500f;
+				target.transform.position = Vector3.one * -500f;
+
+				Assert.IsTrue(this.ship.SetDestination(target));
+				ShipTravelState state = GetField<ShipTravelState>(this.ship, "travelState");
+				Assert.AreEqual(Vector3.zero, state.Position);
+				Assert.AreEqual(Vector3.right * 20f, state.DestinationPosition);
+				Assert.AreEqual(state.Position, this.ship.transform.position);
+				Assert.AreEqual(0, this.registry.OccupiedCount);
+				Assert.IsNull(this.ship.transform.parent);
+			}
+			finally
+			{
+				this.ship.CancelTravel();
+				Object.DestroyImmediate(destination);
+			}
+		}
+
+		[Test]
+		public void Retarget_UsesTravelPositionAndReleasesPreviousReservation()
+		{
+			this.PrepareArrival();
+			Vector3 position = GetField<ShipTravelState>(this.ship, "travelState").Position;
+			this.ship.transform.position = Vector3.one * 100f;
+			GameObject destination = CreateDestination(out SystemBody target, out _, out OrbitalSlotRegistry targetRegistry);
+			try
+			{
+				Assert.IsTrue(this.ship.SetDestination(target));
+				Assert.AreEqual(position, GetField<ShipTravelState>(this.ship, "travelState").Position);
+				Assert.AreEqual(0, this.registry.ReservedCount);
+				Assert.AreEqual(1, targetRegistry.ReservedCount);
+			}
+			finally
+			{
+				this.ship.CancelTravel();
+				Object.DestroyImmediate(destination);
+			}
+		}
+
+		[Test]
+		public void UninitializedDestination_RejectsOrderWithoutChangingExistingRoute()
+		{
+			OrbitalSlotReservation reservation = this.PrepareArrival();
+			GameObject destination = CreateDestination(out SystemBody target, out _, out OrbitalSlotRegistry targetRegistry);
+			try
+			{
+				SetField(target, "orbitalState", null);
+				Assert.Throws<global::System.InvalidOperationException>(() => { _ = target.SimulationPosition; });
+				Assert.IsFalse(this.ship.SetDestination(target));
+				Assert.IsTrue(this.ship.IsAwaitingOrbitalInsertion);
+				Assert.IsTrue(this.registry.IsValidReservation(reservation));
+				Assert.AreEqual(0, targetRegistry.CommittedCount);
+			}
+			finally
+			{
+				Object.DestroyImmediate(destination);
+			}
+		}
+
+		[Test]
+		public void PendingInsertion_MovingBodyResumesTravelBeforeInsertionAndRetainsReservation()
+		{
+			OrbitalBodyState moving = new(new OrbitalBodyState(Vector3.zero), 10f, 0d, 180d, 0);
+			SetField(this.body, "orbitalState", moving);
+			this.ship.transform.position = moving.Position;
+			OrbitalSlotReservation reservation = this.PrepareArrival();
+			this.factory.SetArrivalSuspended(true);
+			Assert.AreEqual(ArrivalAttemptResult.RetryPending, this.ship.AttemptOrbitalInsertion(1));
+			this.factory.SetArrivalSuspended(false);
+			moving.UpdateAt(1);
+			this.body.transform.position = Vector3.one * 1000f;
+			this.ship.ProcessTravelTick(1);
+
+			Assert.AreEqual(ShipRoutePhase.Travelling, this.ship.RoutePhase);
+			Assert.AreEqual(ArrivalAttemptResult.NotAttempted, this.ship.AttemptOrbitalInsertion(2));
+			Assert.IsTrue(this.registry.IsValidReservation(reservation));
+			ShipTravelState state = GetField<ShipTravelState>(this.ship, "travelState");
+			Assert.AreEqual(moving.Position, state.DestinationPosition);
+			Assert.AreEqual(9f, state.Position.x, 0.0001f);
+
+			moving.UpdateAt(2);
+			this.ship.ProcessTravelTick(1);
+			Assert.AreEqual(ArrivalAttemptResult.Succeeded, this.ship.AttemptOrbitalInsertion(3));
+			this.AssertOwnership(this.ship);
+		}
+
+		private static GameObject CreateDestination(out SystemBody target, out ShipFactory factory, out OrbitalSlotRegistry registry)
+		{
+			GameObject root = new("DestinationFactory");
+			root.SetActive(false);
+			factory = root.AddComponent<ShipFactory>();
+			GameObject bodyObject = new("DestinationBody");
+			bodyObject.SetActive(false);
+			bodyObject.transform.SetParent(root.transform, false);
+			target = bodyObject.AddComponent<SystemBody>();
+			target.InitialiseOrbitalState(new OrbitalBodyState(Vector3.right * 20f));
+			ShipOrbitController controller = root.GetComponent<ShipOrbitController>();
+			controller.Initialise(target);
+			registry = new OrbitalSlotRegistry(4);
+			SetField(factory, "sourceBody", target);
+			SetField(factory, "orbitController", controller);
+			SetField(factory, "slotRegistry", registry);
+			SetField(factory, "arrivalGate", new ArrivalPlacementGate(4));
+			root.SetActive(true);
+			return root;
+		}
+
 		private OrbitalSlotReservation PrepareArrival()
 		{
 			Assert.IsTrue(this.factory.TryReserveSlot(out OrbitalSlotReservation reservation));
@@ -342,7 +460,7 @@ namespace SpaceRTS.Tests.Simulation
 			SetField(this.ship, "destinationReservation", reservation);
 			SetField(this.ship, "routePhase", ShipRoutePhase.AwaitingOrbitalInsertion);
 			SetField(this.ship, "travelState", new ShipTravelState(
-				this.ship.transform.position, this.body.transform.position, 1f, this.body.OrbitalRadius));
+				this.ship.transform.position, this.body.SimulationPosition, 1f, this.body.OrbitalRadius));
 			this.shipObject.GetComponent<ShipPathFinder>().ShowPath(this.body.transform);
 			return reservation;
 		}

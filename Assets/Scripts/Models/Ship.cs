@@ -67,8 +67,7 @@ namespace SpaceRTS.Models
 		/// <summary>
 		/// Cached fallback position from travel or placement, retained after a route ends.
 		/// </summary>
-		/// <remarks>Not a live authoritative orbital position. Orbit motion does not update this cache;
-		/// departure and placement still read presentation Transforms until orbital authority is integrated.</remarks>
+		/// <remarks>Used only when no active travel or occupied body supplies an authoritative position.</remarks>
 		private Vector3 lastPosition;
 
 		/// <summary>
@@ -133,15 +132,14 @@ namespace SpaceRTS.Models
 		/// Attempts to set the destination system body for the ship.
 		/// A valid destination reserves a specific slot at the target factory.
 		/// </summary>
-		/// <remarks>Travel targets a fixed snapshot of the destination Transform. Orbital departure also uses
-		/// presentation position; simulation-owned moving destinations and orbital poses are not integrated yet.</remarks>
+		/// <remarks>Orbital departure uses the source body's simulation center. The destination center is refreshed each tick.</remarks>
 		/// <param name="target">The target system body to set as the destination.</param>
 		/// <returns>True if the destination was successfully set; otherwise, false.</returns>
 		public bool SetDestination(SystemBody target)
 		{
 			// Validate the target system body before proceeding.
 			// If the target is null or the same as the current system body, return false.
-			if (target == null || target == this.CurrentSystemBody)
+			if (target == null || target == this.CurrentSystemBody || target.OrbitalState == null)
 				return false;
 
 			// Attempt to retrieve the ship factory associated with the target system body.
@@ -150,17 +148,20 @@ namespace SpaceRTS.Models
 			if (targetFactory == null)
 				return false;
 
-			// Orbital departure still uses the existing presentation pose.
-			// In-transit orders use travel authority; ended routes use the cached fallback.
+			if (this.occupiedSlot.IsValid &&
+				(this.CurrentSystemBody == null || this.CurrentSystemBody.OrbitalState == null))
+				return false;
+
+			// Retargeting preserves travel authority; orbital departure starts at the body's center.
 			Vector3 startingPosition = this.travelState?.Position ??
 				(this.occupiedSlot.IsValid
-					? this.transform.position
+					? this.CurrentSystemBody.SimulationPosition
 					: this.lastPosition);
 
 			// Create a new travel state for the ship, starting from its current position and moving toward the target position.
 			ShipTravelState nextTravelState = new(
 				startingPosition,
-				target.transform.position,
+				target.SimulationPosition,
 				this.travelSpeedUnitsPerSimulationMinute,
 				target.OrbitalRadius);
 
@@ -190,6 +191,7 @@ namespace SpaceRTS.Models
 			// Clear the current system body reference and update the last known position to the starting position.
 			this.CurrentSystemBody = null;
 			this.lastPosition = startingPosition;
+			this.transform.position = startingPosition;
 
 			// Update the ship's destination fields and travel state to reflect the new route.
 			this.destinationBody = target;
@@ -225,6 +227,13 @@ namespace SpaceRTS.Models
 				return ArrivalAttemptResult.DestinationUnavailable;
 			}
 
+			this.travelState.UpdateDestination(this.destinationBody.SimulationPosition);
+			if (!this.travelState.HasReachedArrivalRadius)
+			{
+				this.routePhase = ShipRoutePhase.Travelling;
+				return ArrivalAttemptResult.NotAttempted;
+			}
+
 			// The factory returns success only after recording occupancy and finishing the route.
 			ArrivalAttemptResult result = this.destinationFactory.CommitReservedArrival(
 				this,
@@ -258,14 +267,14 @@ namespace SpaceRTS.Models
 		}
 
 		/// <summary>
-		/// Advances authoritative travel toward the fixed destination snapshot and applies its pose for presentation.
+		/// Advances authoritative travel toward the current destination center and applies its pose for presentation.
 		/// </summary>
 		/// <remarks>Reaching the radius changes the phase to awaiting insertion; it does not commit a slot.</remarks>
 		/// <param name="tickMinutes">The time step for this simulation tick, in minutes.</param>
 		internal void ProcessTravelTick(long tickMinutes)
 		{
-			// If the ship is not currently traveling, no travel processing is needed.
-			if (this.routePhase != ShipRoutePhase.Travelling)
+			// Pending insertion must also reevaluate the moving destination before attempting placement.
+			if (!this.HasActiveRoute)
 				return;
 
 			// If the destination body or factory is missing, terminate the route as unavailable.
@@ -283,6 +292,7 @@ namespace SpaceRTS.Models
 			}
 
 			Vector3 previousPosition = this.travelState.Position;
+			this.travelState.UpdateDestination(this.destinationBody.SimulationPosition);
 
 			// Advance the travel state based on the elapsed simulation time.
 			this.travelState.Advance(tickMinutes);
@@ -301,10 +311,9 @@ namespace SpaceRTS.Models
 			}
 
 			// Check if the ship has reached the arrival radius and update the route state accordingly.
-			if (this.travelState.HasReachedArrivalRadius)
-			{
-				this.routePhase = ShipRoutePhase.AwaitingOrbitalInsertion;
-			}
+			this.routePhase = this.travelState.HasReachedArrivalRadius
+				? ShipRoutePhase.AwaitingOrbitalInsertion
+				: ShipRoutePhase.Travelling;
 		}
 
 		/// <summary>

@@ -24,8 +24,10 @@ Current behavior mixes frame-driven updates (`Time.deltaTime`) with clock-driven
 - Store ship speed in world units per simulation minute.
 - Keep authoritative position separate from the rendered Transform.
 - Keep visual smoothing separate from authoritative state.
-- Initially validate stationary destinations; integrate simulation-owned moving
-  destinations and orbital motion afterward.
+- Use simulation-owned body centers for orbital departure and moving destinations.
+- Refresh the destination center each tick and use simplified constant-speed
+  pursuit; interception and velocity matching remain deferred to Phase 03.
+- Orbital slot poses and body axial rotation are presentation-only, not travel inputs.
 
 #### Speed configuration and migration
 - Implement simulation-minute speed units during travel-state integration.
@@ -50,8 +52,10 @@ Current behavior mixes frame-driven updates (`Time.deltaTime`) with clock-driven
 - Verify retargeting starts from authoritative position, not rendered position.
 
 ### 3) Clock-authoritative speed + pause behavior
-- Guarantee pause stops movement, rotation, and system progression uniformly.
+- Guarantee pause stops authoritative movement and system progression uniformly.
 - Guarantee speed multipliers affect all simulation systems consistently.
+- Visual rotation should respect pause and speed, but does not require identical
+  angles across frame schedules or simulation-authoritative rotation state.
 
 ### 4) Robust arrival and reservation lifecycle
 - Harden reservation-to-occupancy transitions for slot commits.
@@ -108,23 +112,27 @@ Current behavior mixes frame-driven updates (`Time.deltaTime`) with clock-driven
 
 ## Current lifecycle and position-authority boundary
 
-- `ShipTravelState` owns movement data and authoritative position for a fixed
-  travel leg. Reaching its arrival radius makes insertion eligible; it does not
+- `ShipTravelState` owns movement data and authoritative travel position. Its
+  destination center is refreshed from body simulation state each tick. Reaching
+  its arrival radius makes insertion eligible; it does not
   establish orbital occupancy.
 - `ShipRoutePhase` selects lifecycle behavior: idle, travelling, or awaiting
   orbital insertion. `ArrivalAttemptResult` describes an insertion attempt;
   `LastTerminationReason` records route history, not ship-lifetime status.
 - Insertion is first attempted in the simulation tick that reaches the arrival
-  radius. Pending insertion retries at most once per ship on subsequent ticks.
+  radius. Pending insertion reevaluates the current center and resumes pursuit
+  if outside the arrival radius; otherwise it retries at most once per ship per tick.
   Processing retains reverse active-list order, including when factory arrival
   capacity is limited.
 - `lastPosition` is a fallback snapshot retained after travel ends and refreshed
-  at placement. It is not continuously updated while orbiting and must not be
-  treated as a live authoritative orbital position.
-- Orbital departure and placement still use presentation Transforms. Destination
-  position is a fixed Transform snapshot captured when an order is accepted.
-  Integrating simulation-owned orbital poses and moving destinations remains
-  pending; the lifecycle hardening does not complete this position-authority work.
+  at placement. Occupied ships depart from their body's simulation-owned center,
+  not this cache or their visual slot. In-flight retargeting preserves travel position.
+- Body simulation runs before ship movement. Orders require initialized body
+  simulation state; missing state is not replaced with a presentation Transform.
+- Orbital slot placement and body axial rotation remain presentation-only.
+  Arrival radius is configured from body size when an order is accepted; visual
+  position and rotation do not affect travel calculations. Direct pursuit may fail
+  to catch a faster body; no rendezvous feasibility guarantee is provided.
 - Reservation and occupancy handles are runtime capabilities bound to their
   issuing registry and ownership generation. They reject stale or wrong-registry
   operations, but are not a persistence or replay serialization format.
@@ -136,8 +144,9 @@ movement. Physically modeled propulsion and orbital-transfer planning are
 deferred to Phase 03.
 
 ### Preparation completed in Phase 02
-- Authoritative travel-leg position is independent of rendered Transforms;
-  orbital departure and placement authority remain pending as described above.
+- Authoritative travel position, orbital departure centers, and destination
+  centers are independent of rendered positions and rotations. Slot placement
+  remains deliberately visual-only.
 - Orbital bodies expose simulation-owned positions at simulation timestamps.
 - Pause and speed changes affect simulation progression consistently.
 - Travel execution remains separate from commands and slot reservations.
