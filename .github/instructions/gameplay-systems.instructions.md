@@ -52,6 +52,12 @@ This document records the game's current gameplay design, simulation architectur
 - Simulation outcomes must not depend on camera mode, selection, visibility or whether a view is enabled.
 - Do not silently remove existing state transitions, arrival handling or route termination behavior.
 
+## Camera Presentation
+- `CameraManager` owns a presentation-only focus at its rig root on the world X-Z plane, bounded by the exact generated system extent as a circle centered at world origin. Camera position itself may lie outside that circle.
+- Pitch orbits the child camera around this focus with signed elevation limits of -80 to +80 degrees; yaw uses world up. Pan and target following move the bounded plane focus, not an independent camera aim point.
+- Retain the focus when crossing horizontal elevation: the center ray then lies in the plane and has no unique intersection. Away from horizontal, the focus remains the forward center-view intersection.
+- Keep zoom behavior in zoom strategies; perspective zoom preserves the current orbit direction and orthographic zoom changes view size without moving the focus.
+
 ## Selection and Ship Building
 - `SelectionManager` exposes selection operations through `ISelectionService` and publishes `SelectionChangedEvent`; consumers do not require its concrete service registration.
 - `ISelectionService.CurrentSelection` is a read-only snapshot owned by `SelectionManager`; views use it to initialize or recover after re-enabling, then observe selection events rather than owning selection state.

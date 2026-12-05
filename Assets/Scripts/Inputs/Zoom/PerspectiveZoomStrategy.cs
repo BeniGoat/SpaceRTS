@@ -4,12 +4,11 @@ namespace SpaceRTS.Inputs.Zoom
 {
     /// <summary>
     /// Implements a zoom strategy for a perspective camera, allowing for zooming in and out within
-    /// specified limits while maintaining the camera's position relative to its initial orientation.
+    /// specified limits while maintaining the camera's current orbit direction around its parent focus.
     /// </summary>
     /// <seealso cref="BaseZoomStrategy"/>
     public class PerspectiveZoomStrategy : BaseZoomStrategy
     {
-        private readonly Vector3 baseDirection;
         private float currentZoomLevel;
 
         /// <summary>
@@ -31,11 +30,11 @@ namespace SpaceRTS.Inputs.Zoom
             : base(nearZoomLimit, farZoomLimit, startingZoom)
         {
             // Direction from manager -> camera; keep normalized so distance = zoom level
-            this.baseDirection = new Vector3(0f, cameraOffsetY, cameraOffsetZ).normalized;
+            Vector3 baseDirection = new Vector3(0f, cameraOffsetY, cameraOffsetZ).normalized;
             this.currentZoomLevel = this.StartingZoom;
 
             // Position camera consistently along the base direction
-            this.PositionCamera(cam);
+            cam.transform.localPosition = baseDirection * this.currentZoomLevel;
 
             // Ensure reasonable clip planes
             cam.nearClipPlane = Mathf.Max(0.01f, cam.nearClipPlane);
@@ -57,12 +56,12 @@ namespace SpaceRTS.Inputs.Zoom
         }
 
         /// <summary>
-        /// Positions the camera based on the current zoom level and the normalized camera position.
+        /// Positions the camera at the current zoom distance opposite its local viewing direction.
         /// </summary>
         /// <param name="cam">The camera to position.</param>
         private void PositionCamera(Camera cam)
         {
-            cam.transform.localPosition = this.baseDirection * this.currentZoomLevel;
+            cam.transform.localPosition = -(cam.transform.localRotation * Vector3.forward) * this.currentZoomLevel;
         }
     }
 }

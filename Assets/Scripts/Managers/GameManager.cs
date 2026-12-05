@@ -20,7 +20,7 @@ namespace SpaceRTS.Managers
             float systemSize = this.systemFactory.Initialise();
 
 			// Initialize camera with system bounds
-			this.cameraManager.SetCamera(this.cameraMode, (int)Mathf.Ceil(systemSize));
+			this.cameraManager.SetCamera(this.cameraMode, systemSize);
 		}
 
 		private void OnDestroy()

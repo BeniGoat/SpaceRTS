@@ -11,8 +11,8 @@ namespace SpaceRTS.Managers
     /// Camera component and delegates zoom behavior to an IZoomStrategy.
     /// </summary>
     /// <remarks>Subscribes to input events that accumulate per-frame movement, rotation, and zoom values
-    /// processed in LateUpdate. Supports perspective and orthographic modes via SetCamera, clamps position within
-    /// configured bounds, and smoothly follows a target using damping. Movement and zoom scale with camera distance for
+    /// processed in LateUpdate. Supports perspective and orthographic modes via SetCamera, bounds the plane focus to
+    /// the system circle, and smoothly follows a projected target using damping. Movement and zoom scale with camera distance for
     /// consistent control.</remarks>
     public class CameraManager : MonoBehaviour
     {
@@ -46,7 +46,7 @@ namespace SpaceRTS.Managers
         [Header("Move Bounds")]
 		[SerializeField] private Vector2 minBounds;						// Minimum bounds for camera movement in the scene (x, z).
         [SerializeField] private Vector2 maxBounds;						// Maximum bounds for camera movement in the scene (x, z).
-        [SerializeField] private float minVerticalAngle = 10f;			// Minimum vertical angle for camera rotation (in degrees).
+        [SerializeField] private float minVerticalAngle = -80f;			// Minimum signed elevation above the orbital plane (in degrees).
         [SerializeField] private float maxVerticalAngle = 80f;			// Maximum vertical angle for camera rotation (in degrees).
 
         private const float DistanceScaleFactor = 0.005f;				// Constant factor to scale movement and zoom speed based on camera distance.
@@ -92,20 +92,33 @@ namespace SpaceRTS.Managers
             this.HandleTargetFollow();
             this.HandleMovement();
             this.HandleLateralRotation();
-            //this.HandleVerticalRotation(); TODO: Fix
+            this.HandleVerticalRotation();
             this.HandleZoom();
         }
 
-        /// <summary>
-        /// Sets the camera mode (Perspective or Orthographic) and the movement bounds based on the provided range.
-        /// </summary>
-        public void SetCamera(CameraMode cameraMode, int range)
+		/// <summary>
+		/// Sets the camera mode (Perspective or Orthographic) and the movement bounds based on the provided range.
+		/// </summary>
+		public void SetCamera(CameraMode cameraMode, int range) => this.SetCamera(cameraMode, (float)range);
+
+		/// <summary>
+		/// Sets the camera mode and constrains its plane focus to the exact system extent.
+		/// </summary>
+		/// <param name="cameraMode">The camera projection mode.</param>
+		/// <param name="range">The positive radius of the system around world origin.</param>
+		public void SetCamera(CameraMode cameraMode, float range)
         {
+            // Reject invalid bounds instead of creating an unconstrained or inverted focus region.
+            if (range <= 0f || float.IsNaN(range) || float.IsInfinity(range))
+                throw new System.ArgumentOutOfRangeException(nameof(range));
             this.ResolveCamera();
+            bool alreadyConfigured = this.zoomStrategy != null;
+            Vector3 previousFocus = this.transform.position;
 
             switch (cameraMode)
             {
                 case CameraMode.Perspective:
+                    this.cam.orthographic = false;
                     this.currentZoomLevel = this.perspectiveStartingZoom;
                     this.zoomStrategy = new PerspectiveZoomStrategy(
                         this.cam,
@@ -116,6 +129,7 @@ namespace SpaceRTS.Managers
                         this.perspectiveStartingZoom);
                     break;
                 case CameraMode.Orthographic:
+                    this.cam.orthographic = true;
                     this.currentZoomLevel = this.orthoStartingZoom;
                     this.zoomStrategy = new OrthographicZoomStrategy(
                         this.cam,
@@ -132,7 +146,57 @@ namespace SpaceRTS.Managers
 
             this.maxBounds = new Vector2(range, range);
             this.minBounds = new Vector2(-range, -range);
+
+			// Reinitialize the orbit to ensure the camera is correctly positioned and oriented based on the new mode and bounds.
+			this.InitializeOrbit(alreadyConfigured, previousFocus);
         }
+
+        /// <summary>
+        /// Establishes a bounded focus from the center view, retaining it when switching projection modes.
+        /// </summary>
+        /// <param name="alreadyConfigured">Whether the rig already owns a plane focus.</param>
+        /// <param name="previousFocus">The existing focus before zoom initialization.</param>
+        private void InitializeOrbit(bool alreadyConfigured, Vector3 previousFocus)
+        {
+			// The camera's forward vector is used to determine the intersection with the orbital plane,
+            // which is then clamped to the system bounds.
+			Vector3 forward = this.cam.transform.forward;
+            Vector3 focus = previousFocus;
+            float distance = this.cam.transform.localPosition.magnitude;
+            Plane orbitalPlane = new(Vector3.up, Vector3.zero);
+            Ray centerRay = new(this.cam.transform.position, forward);
+
+            // First setup adopts the existing center-view intersection rather than the rig's old origin.
+            if (!alreadyConfigured && orbitalPlane.Raycast(centerRay, out float intersectionDistance))
+            {
+                focus = centerRay.GetPoint(intersectionDistance);
+            }
+            // An invalid initial view is repaired explicitly using the projected rig position.
+            else if (!alreadyConfigured)
+            {
+                Debug.LogWarning("Camera center view does not intersect the orbital plane; initializing focus from the rig position.", this);
+            }
+
+			// Clamp the focus to the orbital plane and system bounds, then reorient the rig to look at it.
+			this.transform.SetPositionAndRotation(
+                this.ClampFocus(focus), 
+                Quaternion.Euler(0f, Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg, 0f));
+			float elevation = Mathf.Asin(Mathf.Clamp(-forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+            this.SetOrbitElevation(Mathf.Clamp(elevation, this.minVerticalAngle, this.maxVerticalAngle), distance);
+        }
+
+        /// <summary>
+        /// Positions and aims the child camera at the rig focus with a fixed orbit distance.
+        /// </summary>
+        /// <param name="elevation">The signed elevation in degrees.</param>
+        /// <param name="distance">The camera's distance from the focus.</param>
+        private void SetOrbitElevation(float elevation, float distance)
+        {
+            Quaternion rotation = Quaternion.Euler(elevation, 0f, 0f);
+            this.cam.transform.SetLocalPositionAndRotation(
+                -(rotation * Vector3.forward) * distance, 
+                rotation);
+		}
 
         /// <summary>
         /// Resolves the camera reference. If the camera is not assigned, it attempts to
@@ -218,7 +282,7 @@ namespace SpaceRTS.Managers
 
             // Scale the movement by moveSpeed and the camera's distance factor
             float speed = this.moveSpeed * this.GetCameraDistanceFactor();
-            Vector3 scaledMove = new Vector3(input.x * speed, input.y, input.z * speed);
+            Vector3 scaledMove = new Vector3(input.x * speed, 0f, input.z * speed);
 
             this.transform.position += this.transform.TransformDirection(scaledMove) * Time.unscaledDeltaTime;
             this.LockPositionInBounds();
@@ -240,7 +304,7 @@ namespace SpaceRTS.Managers
 
             // Compute desired yaw delta and apply smoothly
             float yawDelta = this.frameLateralRotate * this.rotateSpeed * Time.unscaledDeltaTime;
-            Quaternion targetRotation = Quaternion.AngleAxis(yawDelta, this.transform.up) * this.transform.rotation;
+            Quaternion targetRotation = Quaternion.AngleAxis(yawDelta, Vector3.up) * this.transform.rotation;
 
             // Smooth fraction can be tuned; using Slerp yields smoother feel
             this.transform.rotation = Quaternion.Slerp(this.transform.rotation, targetRotation, 0.6f);
@@ -249,31 +313,28 @@ namespace SpaceRTS.Managers
         }
 
         /// <summary>
-        /// Handles the camera's vertical rotation based on the accumulated frameVerticalRotate value.
-        /// It calculates the new angle, clamps it within the defined min and max vertical angles,
-        /// and rotates the camera around its right axis by the clamped amount.
+        /// Orbits the camera vertically around its plane focus within the signed elevation limits.
         /// </summary>
         private void HandleVerticalRotation()
         {
             if (this.frameVerticalRotate == 0f) return;
 
             float rotationAmount = this.frameVerticalRotate * this.rotateSpeed * Time.unscaledDeltaTime;
-
-            // Rotate the camera around its local X axis (pitch), not world space
-            this.cam.transform.Rotate(-rotationAmount, 0, 0, Space.Self);
-
-            // Clamp the rotation to min/max angles
-            float currentAngle = this.cam.transform.localEulerAngles.x;
-            if (currentAngle > 180) currentAngle -= 360;
-            currentAngle = Mathf.Clamp(currentAngle, this.minVerticalAngle, this.maxVerticalAngle);
-
-            // Apply the clamped angle while preserving Y and Z rotations
-            this.cam.transform.localRotation = Quaternion.Euler(currentAngle,
-                this.cam.transform.localEulerAngles.y,
-                this.cam.transform.localEulerAngles.z);
+            this.ApplyOrbitPitch(rotationAmount);
 
             // Reset the frameVerticalRotate for the next frame
             this.frameVerticalRotate = 0f;
+        }
+
+        /// <summary>
+        /// Applies a bounded pitch delta while preserving the plane focus and orbit distance.
+        /// </summary>
+        /// <param name="degrees">The signed elevation change in degrees.</param>
+        private void ApplyOrbitPitch(float degrees)
+        {
+            float currentAngle = Mathf.DeltaAngle(0f, this.cam.transform.localEulerAngles.x);
+            float elevation = Mathf.Clamp(currentAngle + degrees, this.minVerticalAngle, this.maxVerticalAngle);
+            this.SetOrbitElevation(elevation, this.cam.transform.localPosition.magnitude);
         }
 
         /// <summary>
@@ -312,15 +373,22 @@ namespace SpaceRTS.Managers
         private float GetCameraDistanceFactor() => (this.cam.transform.position - this.transform.position).magnitude * DistanceScaleFactor;
 
         /// <summary>
-        /// Locks the camera's position within the defined min and max bounds. It clamps the camera's x and z
-        /// coordinates to ensure it stays within the specified area, while keeping the y coordinate unchanged.
+        /// Locks the rig focus to the orbital plane within the circular system extent.
         /// </summary>
         private void LockPositionInBounds()
         {
-            this.transform.position = new Vector3(
-                Mathf.Clamp(this.transform.position.x, this.minBounds.x, this.maxBounds.x),
-                this.transform.position.y,
-                Mathf.Clamp(this.transform.position.z, this.minBounds.y, this.maxBounds.y));
+            this.transform.position = this.ClampFocus(this.transform.position);
+        }
+
+        /// <summary>
+        /// Projects a focus onto the orbital plane and clamps it to the circular system extent.
+        /// </summary>
+        /// <param name="position">The requested world-space focus.</param>
+        /// <returns>The bounded focus on the X-Z plane.</returns>
+        private Vector3 ClampFocus(Vector3 position)
+        {
+            position.y = 0f;
+            return Vector3.ClampMagnitude(position, this.maxBounds.x);
         }
 
         /// <summary>
@@ -332,11 +400,12 @@ namespace SpaceRTS.Managers
         {
             this.transform.position = Vector3.SmoothDamp(
                 this.transform.position,
-                newPosition,
+                this.ClampFocus(newPosition),
                 ref this.movementVelocity,
                 this.smoothTime,
                 Mathf.Infinity,
                 Time.unscaledDeltaTime);
+            this.LockPositionInBounds();
         }
 
         /// <summary>
