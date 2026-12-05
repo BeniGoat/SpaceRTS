@@ -13,11 +13,6 @@ namespace SpaceRTS.Managers
 	{
 		private ISimulationClock simulationClock;
 
-		private void Awake()
-		{
-			ServiceLocator.Register(this);
-		}
-
 		private void Start()
 		{
 			// Publish the initial speed state to ensure all systems are aware of the current game speed.

@@ -1,5 +1,4 @@
 ﻿using SpaceRTS.Models;
-using System.Collections.Generic;
 using UnityEngine;
 using Random = UnityEngine.Random;
 
@@ -32,8 +31,6 @@ namespace SpaceRTS.Factories
 
 		[Min(0.01f)]
 		[SerializeField] private float maxMoonDiameter = 0.1f;
-
-		private readonly List<Moon> moons = new List<Moon>();
 
 		private void OnValidate()
 		{
@@ -74,8 +71,6 @@ namespace SpaceRTS.Factories
 				Moon moon = Instantiate(this.moonPrefab, this.transform);
 				moon.transform.position = parentBody.transform.position;
 				moon.Initialise(i + 1, orbitalDistance, moonDiameter, parentBody.OrbitalState);
-
-				this.moons.Add(moon);
 
 				// Update the previous orbital distance and moon radius for the next iteration
 				previousOrbitalDistance = orbitalDistance;

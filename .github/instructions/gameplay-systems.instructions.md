@@ -52,6 +52,12 @@ This document records the game's current gameplay design, simulation architectur
 - Simulation outcomes must not depend on camera mode, selection, visibility or whether a view is enabled.
 - Do not silently remove existing state transitions, arrival handling or route termination behavior.
 
+## Selection and Ship Building
+- `SelectionManager` exposes selection operations through `ISelectionService` and publishes `SelectionChangedEvent`; consumers do not require its concrete service registration.
+- `ISelectionService.CurrentSelection` is a read-only snapshot owned by `SelectionManager`; views use it to initialize or recover after re-enabling, then observe selection events rather than owning selection state.
+- `ShipSpawner` owns its `SelectionBodyResolver` locally because body resolution is a stateless collaborator used by the spawner, not a shared gameplay service.
+- Preserve the ship-build event boundary: the spawner creates the ship and publishes `ShipBuiltEvent`, while `ShipBuildSelectionHandler` requests selection through `ISelectionService`.
+
 ## Extensibility
 - Inspect existing simulation systems, state models and scheduling mechanisms before adding new functionality.
 - Extend the existing `ISimulationSystem` pipeline for tick-driven mechanics and reuse scheduled events for simulation-time deadlines.

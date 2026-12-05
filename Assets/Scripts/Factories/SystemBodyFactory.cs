@@ -80,11 +80,6 @@ namespace SpaceRTS.Factories
 				-orbitalSpeed / simulationClock.BaseSimMinutesPerRealSecond,    // Convert degrees per second to degrees per simulation minute
 				simulationClock.Calendar.ElapsedMinutes);
 
-			// Disable only the legacy orbital Rotator on this factory wrapper.
-			// Do not disable the body's axial Rotator.
-			if (this.TryGetComponent<Rotator>(out var legacyOrbitRotator))
-				legacyOrbitRotator.enabled = false;
-
 			// Create a pivot object to serve as the orbit anchor for the system body
 			GameObject pivotObject = new("SimulationOrbitAnchor");
 			pivotObject.transform.SetParent(this.transform, worldPositionStays: false);

@@ -172,8 +172,15 @@ namespace SpaceRTS.Tests.Simulation
 		/// </summary>
 		public void DestroyShip()
 		{
-			Invoke(this.Ship, "OnDestroy");
-			Object.DestroyImmediate(this.Ship.gameObject);
+			GameObject shipObject = this.Ship.gameObject;
+			try
+			{
+				Invoke(this.Ship, "OnDestroy");
+			}
+			finally
+			{
+				Object.DestroyImmediate(shipObject);
+			}
 		}
 
 		/// <summary>
@@ -185,16 +192,18 @@ namespace SpaceRTS.Tests.Simulation
 			if (this.disposed)
 				return;
 			this.disposed = true;
+			List<Exception> failures = new();
 			try
 			{
 				// Release ship ownership while factories still exist.
 				if (this.Ship != null)
-					this.DestroyShip();
+					TryCleanup(this.DestroyShip, failures);
 				for (int index = this.objects.Count - 1; index >= 0; index--)
 				{
+					GameObject ownedObject = this.objects[index];
 					// Ships can already have been removed by a destruction scenario.
-					if (this.objects[index] != null)
-						Object.DestroyImmediate(this.objects[index]);
+					if (ownedObject != null)
+						TryCleanup(() => Object.DestroyImmediate(ownedObject), failures);
 				}
 			}
 			finally
@@ -205,6 +214,26 @@ namespace SpaceRTS.Tests.Simulation
 				this.handlers.Clear();
 				foreach (KeyValuePair<Type, Delegate> handler in this.previousHandlers)
 					this.handlers.Add(handler.Key, handler.Value);
+			}
+			// Cleanup failures remain observable after every resource has been attempted.
+			if (failures.Count > 0)
+				throw new AggregateException("Simulation fixture cleanup failed.", failures);
+		}
+
+		/// <summary>
+		/// Attempts cleanup and records a failure without preventing subsequent resource release.
+		/// </summary>
+		/// <param name="cleanup">The resource cleanup operation.</param>
+		/// <param name="failures">The failures to report after cleanup completes.</param>
+		private static void TryCleanup(Action cleanup, List<Exception> failures)
+		{
+			try
+			{
+				cleanup();
+			}
+			catch (Exception exception)
+			{
+				failures.Add(exception);
 			}
 		}
 

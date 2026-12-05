@@ -13,6 +13,7 @@
 ## Coding Guidelines
 - Follow SOLID principles where they provide practical value.
 - Use descriptive names for classes, methods, properties and variables.
+- Limit tuples to small, local groupings whose element names and relationships are immediately clear. Prefer a named class or struct when the number of elements, nested structure, repeated types or positional construction makes the meaning difficult to follow, or when the grouping represents persistent state or a shared contract. Prefer a readonly struct for immutable value snapshots; do not retain a tuple solely to avoid defining an appropriate named type.
 - Avoid deeply nested conditionals and unnecessarily complex methods.
 - Prefer explicit dependencies over hidden global state.
 - Avoid magic numbers and unexplained string literals.
@@ -57,3 +58,4 @@
 
 ## Testing Guidelines
 - Organize tests by domain under Assets/Scripts/Tests (for example Simulation), using matching namespaces such as SpaceRTS.Tests.Simulation, so non-simulation test collections can be added alongside them.
+- Tests in this Unity workspace can only be executed manually by the user through Unity Test Runner. Do not attempt automated test execution or repeatedly probe Visual Studio test execution. Validate builds and report which Unity test collections the user should run.

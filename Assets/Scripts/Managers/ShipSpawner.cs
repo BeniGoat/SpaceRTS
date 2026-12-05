@@ -19,21 +19,9 @@ namespace SpaceRTS.Managers
 		private ISelectable currentSelection;
 
 		/// <summary>
-		/// Resolves selection bodies for selection operations.
+		/// Resolves selected bodies as a locally owned collaborator, not a global service.
 		/// </summary>
-		private ISelectionBodyResolver selectionBodyResolver;
-
-		private void Awake()
-		{
-			ServiceLocator.Register(this);
-
-			// Ensure that a SelectionBodyResolver is registered in the ServiceLocator. If not, create and register a new instance.
-			if (!ServiceLocator.TryGet(out this.selectionBodyResolver))
-			{
-				this.selectionBodyResolver = new SelectionBodyResolver();
-				ServiceLocator.Register(this.selectionBodyResolver);
-			}
-		}
+		private readonly ISelectionBodyResolver selectionBodyResolver = new SelectionBodyResolver();
 
 		private void OnEnable()
 		{

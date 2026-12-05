@@ -28,7 +28,6 @@ namespace SpaceRTS.Factories
 		private SystemBody sourceBody;
 		private ShipOrbitController orbitController;
 		private OrbitalSlotRegistry slotRegistry;
-		private IOrbitalLayoutStrategy orbitalLayout;
 		private ArrivalPlacementGate arrivalGate;
 
 		/// <summary>
@@ -46,11 +45,11 @@ namespace SpaceRTS.Factories
 			int orbitalSlotCount = this.GetOrbitalSlotCount();
 			this.slotRegistry = new OrbitalSlotRegistry(orbitalSlotCount);
 			this.arrivalGate = new ArrivalPlacementGate(orbitalSlotCount, this.maxArrivalsPerTick);
-			this.orbitalLayout = new CircularOrbitalLayout();
+			IOrbitalLayoutStrategy orbitalLayout = new CircularOrbitalLayout();
 
 			// Initialize the orbit controller with the source body and layout strategy.
 			this.orbitController = this.GetComponent<ShipOrbitController>();
-			this.orbitController.Initialise(this.sourceBody, this.orbitalLayout);
+			this.orbitController.Initialise(this.sourceBody, orbitalLayout);
 		}
 
 		/// <summary>

@@ -16,11 +16,6 @@ namespace SpaceRTS.Managers
 		private MovementManager movementManager;
 		private ISelectable currentSelection;
 
-		private void Awake()
-		{
-			ServiceLocator.Register(this);
-		}
-
 		private void Start()
 		{
 			this.cameraManager = ServiceLocator.Get<CameraManager>();

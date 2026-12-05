@@ -20,6 +20,59 @@ namespace SpaceRTS.UI
 		private TextMeshProUGUI label;
 		private Image fill;
 		private Ship selectedShip;
+		private ISimulationClock simulationClock;
+		private bool selectionSynchronized;
+		private TravelPanelDisplayState? lastRenderedState;
+
+		/// <summary>
+		/// Captures the presentation inputs used to detect changes before rendering.
+		/// </summary>
+		private readonly struct TravelPanelDisplayState
+		{
+			private Ship Ship { get; }
+			private string Name { get; }
+			private ShipRoutePhase Phase { get; }
+			private bool InOrbit { get; }
+			private float? Progress { get; }
+			private double? RemainingMinutes { get; }
+			private ISimulationClock Clock { get; }
+			private long? ElapsedMinutes { get; }
+			private bool Paused { get; }
+
+			/// <summary>
+			/// Captures the selected ship and clock values for the current frame.
+			/// </summary>
+			/// <param name="ship">The selected ship supplying route presentation values.</param>
+			/// <param name="clock">The simulation clock, or null before it becomes available.</param>
+			public TravelPanelDisplayState(Ship ship, ISimulationClock clock)
+			{
+				this.Ship = ship;
+				this.Name = ship.name;
+				this.Phase = ship.RoutePhase;
+				this.InOrbit = ship.CurrentSystemBody != null;
+				this.Progress = ship.TravelProgress;
+				this.RemainingMinutes = ship.EstimatedTravelMinutes;
+				this.Clock = clock;
+				this.ElapsedMinutes = clock?.Calendar.ElapsedMinutes;
+				this.Paused = clock?.IsPaused == true;
+			}
+
+			/// <summary>
+			/// Determines whether all captured presentation inputs match another snapshot.
+			/// </summary>
+			/// <param name="other">The snapshot to compare.</param>
+			/// <returns>True when rendering inputs are unchanged; otherwise, false.</returns>
+			public bool Matches(TravelPanelDisplayState other) =>
+				this.Ship == other.Ship &&
+				this.Name == other.Name &&
+				this.Phase == other.Phase &&
+				this.InOrbit == other.InOrbit &&
+				this.Progress == other.Progress &&
+				this.RemainingMinutes == other.RemainingMinutes &&
+				this.Clock == other.Clock &&
+				this.ElapsedMinutes == other.ElapsedMinutes &&
+				this.Paused == other.Paused;
+		}
 
 		/// <summary>
 		/// Creates the presentation hierarchy at runtime.
@@ -41,7 +94,14 @@ namespace SpaceRTS.UI
 		/// <summary>
 		/// Subscribes to the existing selection event.
 		/// </summary>
-		private void OnEnable() => EventBus.Subscribe<SelectionChangedEvent>(this.HandleSelection);
+		private void OnEnable()
+		{
+			this.selectionSynchronized = false;
+			this.lastRenderedState = null;
+			this.simulationClock = null;
+			EventBus.Subscribe<SelectionChangedEvent>(this.HandleSelection);
+			this.SynchronizeSelection();
+		}
 
 		/// <summary>
 		/// Removes selection subscriptions when the HUD is disabled.
@@ -78,6 +138,21 @@ namespace SpaceRTS.UI
 		{
 			Transform selected = evt.Selection?.GetTransform();
 			this.selectedShip = selected != null ? selected.GetComponent<Ship>() : null;
+			this.selectionSynchronized = true;
+			this.lastRenderedState = null;
+		}
+
+		/// <summary>
+		/// Resolves initial selection once without replacing later selection events.
+		/// </summary>
+		private void SynchronizeSelection()
+		{
+			// A received event already supplies the current selection, even during startup.
+			if (this.selectionSynchronized)
+				return;
+			// Retry on subsequent frames when the selection service has not awakened yet.
+			if (ServiceLocator.TryGet<ISelectionService>(out var selection))
+				this.HandleSelection(new SelectionChangedEvent { Selection = selection.CurrentSelection });
 		}
 
 		/// <summary>
@@ -85,14 +160,25 @@ namespace SpaceRTS.UI
 		/// </summary>
 		private void LateUpdate()
 		{
-			this.panel.SetActive(this.selectedShip != null);
+			this.SynchronizeSelection();
+			bool visible = this.selectedShip != null;
+			// Avoid repeated hierarchy activation when visibility has not changed.
+			if (this.panel.activeSelf != visible)
+				this.panel.SetActive(visible);
 			// Only selected ships have travel information to render.
-			if (this.selectedShip == null)
+			if (!visible)
 				return;
+			// Cache the immutable clock dependency after startup resolution succeeds.
+			if (this.simulationClock == null)
+				ServiceLocator.TryGet(out this.simulationClock);
+			var state = new TravelPanelDisplayState(this.selectedShip, this.simulationClock);
+			// Skip formatting and UI writes when all inputs to the summary remain unchanged.
+			if (this.lastRenderedState.HasValue && this.lastRenderedState.Value.Matches(state))
+				return;
+			this.lastRenderedState = state;
 			this.fill.rectTransform.anchorMax = new Vector2(this.selectedShip.TravelProgress ?? 0f, 1f);
 			this.fill.transform.parent.gameObject.SetActive(this.selectedShip.HasActiveRoute);
-			ServiceLocator.TryGet<ISimulationClock>(out var clock);
-			this.label.text = this.BuildLabel(clock);
+			this.label.text = this.BuildLabel(this.simulationClock);
 		}
 
 		/// <summary>

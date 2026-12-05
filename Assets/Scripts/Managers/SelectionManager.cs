@@ -15,9 +15,11 @@ namespace SpaceRTS.Managers
         private CameraManager cameraManager;
 		private ISelectable currentSelection;
 
+		/// <inheritdoc/>
+		public ISelectable CurrentSelection => this.currentSelection;
+
 		private void Awake()
 		{
-			ServiceLocator.Register(this);
 			ServiceLocator.Register<ISelectionService>(this);
 		}
 
@@ -76,8 +78,7 @@ namespace SpaceRTS.Managers
 		}
 
 		/// <summary>
-		/// Performs a raycast from the camera to the specified screen position
-        /// and returns the first selectable object hit by the raycast, if any.
+		/// Clears the current selection and removes its selected state.
 		/// </summary>
 		private void Deselect()
 		{

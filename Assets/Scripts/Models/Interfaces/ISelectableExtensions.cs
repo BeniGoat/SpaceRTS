@@ -4,8 +4,7 @@ using SpaceRTS.Models.Interfaces;
 namespace SpaceRTS.Models
 {
     /// <summary>
-    /// Provides extension methods for the ISelectable interface, allowing for convenient 
-    /// access to Unity components and transforms associated with selectable objects.
+    /// Provides component access for selectable objects backed by Unity components.
     /// </summary>
     public static class ISelectableExtensions
     {
@@ -30,15 +29,5 @@ namespace SpaceRTS.Models
             return false;
         }
 
-        /// <summary>
-        /// Retrieves the Transform of the selectable object if it is a Component.
-        /// If the selectable is not a Component, it returns null.
-        /// </summary>
-        /// <param name="selectable">The selectable object.</param>
-        /// <returns>The Transform of the selectable object, or null if it is not a Component.</returns>
-        public static Transform GetTransform(this ISelectable selectable)
-        {
-            return (selectable as Component)?.transform;
-        }
     }
 }

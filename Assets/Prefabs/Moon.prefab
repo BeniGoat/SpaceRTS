@@ -11,7 +11,6 @@ GameObject:
   - component: {fileID: 2134500426147743924}
   - component: {fileID: 1693328060510741875}
   - component: {fileID: 6531189874010212316}
-  - component: {fileID: 5197390297015289535}
   - component: {fileID: -4488196078252135381}
   - component: {fileID: -1242310016113094437}
   - component: {fileID: 1316531176124462934}
@@ -162,18 +161,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   orbitLineColour: {r: 1, g: 1, b: 1, a: 0.5}
---- !u!114 &5197390297015289535
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3064433435120138728}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 5ca422bb9c1f2474b993966be0a8af42, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
 --- !u!114 &-4488196078252135381
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -27,15 +27,38 @@ namespace SpaceRTS.Simulation.State
 		/// <summary>
 		/// Gets travelled distance divided by travelled plus current remaining distance; moving targets can reduce progress.
 		/// </summary>
-		public float Progress => this.HasReachedArrivalRadius ? 1f :
-			(float)(this.TravelledDistance / Math.Max(double.Epsilon, this.TravelledDistance + this.RemainingDistance));
+		public float Progress
+		{
+			get
+			{
+				// Arrival eligibility completes travel progress, not orbital occupancy.
+				if (this.HasReachedArrivalRadius)
+					return 1f;
+
+				double totalDistance = this.TravelledDistance + this.RemainingDistance;
+				return (float)(this.TravelledDistance / Math.Max(double.Epsilon, totalDistance));
+			}
+		}
 
 		/// <summary>
 		/// Gets estimated simulation minutes to the current target position, excluding target motion and insertion delays.
 		/// Returns null when stationary outside the arrival radius.
 		/// </summary>
-		public double? EstimatedRemainingMinutes => this.HasReachedArrivalRadius ? 0d :
-			this.SpeedUnitsPerSimulationMinute > 0f ? (double?)((double)this.RemainingDistance / this.SpeedUnitsPerSimulationMinute) : null;
+		public double? EstimatedRemainingMinutes
+		{
+			get
+			{
+				// Arrival eligibility leaves no travel duration, even if insertion is blocked.
+				if (this.HasReachedArrivalRadius)
+					return 0d;
+
+				// A stationary ship outside the radius has no finite arrival estimate.
+				if (this.SpeedUnitsPerSimulationMinute <= 0f)
+					return null;
+
+				return (double)this.RemainingDistance / this.SpeedUnitsPerSimulationMinute;
+			}
+		}
 
 		/// <summary>
 		/// Gets the latest authoritative destination center supplied by the movement system.

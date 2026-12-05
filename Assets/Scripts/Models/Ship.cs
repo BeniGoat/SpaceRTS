@@ -162,11 +162,7 @@ namespace SpaceRTS.Models
 				(this.CurrentSystemBody == null || this.CurrentSystemBody.OrbitalState == null))
 				return false;
 
-			// Retargeting preserves travel authority; orbital departure starts at the body's center.
-			Vector3 startingPosition = this.travelState?.Position ??
-				(this.occupiedSlot.IsValid
-					? this.CurrentSystemBody.SimulationPosition
-					: this.lastPosition);
+			Vector3 startingPosition = this.GetTravelStartingPosition();
 
 			// Create a new travel state for the ship, starting from its current position and moving toward the target position.
 			ShipTravelState nextTravelState = new(
@@ -180,28 +176,70 @@ namespace SpaceRTS.Models
 				return false;
 
 			// Release source occupancy only after securing the destination reservation.
-			if (this.occupiedSlot.IsValid)
+			if (!this.TryDepartCurrentOrbit())
 			{
-				// If the notification fails, release the new reservation and abort the destination change.
-				if (this.occupiedFactory == null || !this.occupiedFactory.NotifyDeparture(this.occupiedSlot))
-				{
-					targetFactory.ReleaseReservation(reservation);
-					return false;
-				}
-
-				// Clear the occupied slot and factory references, and unparent the ship from the orbit anchor.
-				this.occupiedSlot = OrbitalOccupiedSlot.None;
-				this.occupiedFactory = null;
-				this.transform.SetParent(null, worldPositionStays: true);
+				// Failed departure leaves source ownership intact; release only the new reservation.
+				targetFactory.ReleaseReservation(reservation);
+				return false;
 			}
 
 			// The replacement reservation is secured before ending the old route.
 			this.TerminateRoute(RouteTerminationReason.Superseded);
+			this.BeginReservedTravel(target, targetFactory, reservation, nextTravelState);
+			return true;
+		}
 
+		/// <summary>
+		/// Resolves the authoritative origin for a new route without changing ownership.
+		/// </summary>
+		/// <returns>The current travel position, occupied body's center, or retained position after route termination.</returns>
+		private Vector3 GetTravelStartingPosition()
+		{
+			// Retargeting preserves the position already owned by the active travel state.
+			if (this.travelState != null)
+				return this.travelState.Position;
+
+			// Occupied ships depart from the body's center rather than their visual slot.
+			if (this.occupiedSlot.IsValid)
+				return this.CurrentSystemBody.SimulationPosition;
+
+			return this.lastPosition;
+		}
+
+		/// <summary>
+		/// Releases source occupancy and detaches presentation after the destination reservation is secured.
+		/// </summary>
+		/// <returns>True when no departure is required or source occupancy is successfully released.</returns>
+		private bool TryDepartCurrentOrbit()
+		{
+			// In-flight or unoccupied ships have no source slot to release.
+			if (!this.occupiedSlot.IsValid)
+				return true;
+
+			// Failed release must preserve source ownership for the caller to reject the order.
+			if (this.occupiedFactory == null || !this.occupiedFactory.NotifyDeparture(this.occupiedSlot))
+				return false;
+
+			this.occupiedSlot = OrbitalOccupiedSlot.None;
+			this.occupiedFactory = null;
+			this.transform.SetParent(null, worldPositionStays: true);
+			return true;
+		}
+
+		/// <summary>
+		/// Initializes an accepted route after source departure and previous-route termination.
+		/// </summary>
+		/// <param name="target">The new destination body.</param>
+		/// <param name="targetFactory">The factory holding the new reservation.</param>
+		/// <param name="reservation">The secured destination reservation.</param>
+		/// <param name="nextTravelState">The prepared authoritative travel state.</param>
+		private void BeginReservedTravel(SystemBody target, ShipFactory targetFactory,
+			OrbitalSlotReservation reservation, ShipTravelState nextTravelState)
+		{
 			// Clear the current system body reference and update the last known position to the starting position.
 			this.CurrentSystemBody = null;
-			this.lastPosition = startingPosition;
-			this.transform.position = startingPosition;
+			this.lastPosition = nextTravelState.Position;
+			this.transform.position = nextTravelState.Position;
 
 			// Update the ship's destination fields and travel state to reflect the new route.
 			this.destinationBody = target;
@@ -216,7 +254,6 @@ namespace SpaceRTS.Models
 
 			// Visualize the path to the destination using the ship's pathfinder component.
 			this.pathFinder.ShowPath(target.transform);
-			return true;
 		}
 
 		/// <summary>
